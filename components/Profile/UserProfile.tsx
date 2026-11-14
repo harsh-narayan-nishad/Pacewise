@@ -2,10 +2,11 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, Trash2, UserCheck, UserPlus } from "lucide-react";
+import { ArrowLeft, Settings as SettingsIcon, UserCheck, UserPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import FlipGlass from "@/components/FlipReader/ui/LiquidGlass";
 import { StoryCard } from "@/components/Search/StoryCard";
 import { getAllStories } from "@/lib/storyLibrary";
 import { getContentAuthorId } from "@/lib/devData/contentMeta";
@@ -20,7 +21,7 @@ import { FollowList } from "@/components/Profile/FollowList";
 import { TimeAnalysisPanel } from "@/components/Profile/TimeAnalysisPanel";
 import { NotesView } from "@/components/Notes/NotesView";
 import { ProfileQr } from "@/components/Profile/ProfileQr";
-import { SettingsPanel } from "@/components/Account/SettingsPanel";
+import { ProfileSettingsPanel } from "@/components/Profile/ProfileSettingsPanel";
 import { Avatar } from "@/components/ui/Avatar";
 import { useAvatarUpload } from "@/components/Profile/useAvatarUpload";
 
@@ -36,6 +37,9 @@ const TABS: { id: ProfileTab; label: string }[] = [
   { id: "attempts", label: "Past test attempts" },
   { id: "settings", label: "Settings" },
 ];
+
+/** Tabs shown together in one glass capsule. */
+const GROUPED_TABS: ProfileTab[] = ["calendar", "readingHistory", "analytics", "time", "attempts"];
 
 interface UserProfileProps {
   userId: string;
@@ -58,6 +62,22 @@ export function UserProfile({ userId }: UserProfileProps) {
   const photo = useAvatarUpload(currentUser?.id);
   /** null = the default "content posted by you" grid. */
   const [tab, setTab] = useState<ProfileTab | null>(null);
+  /** Several tabs together in one glass capsule, divided by thin lines. */
+  const tabGroup = (ids: ProfileTab[], label: string) => (
+    <div className="rd-corner-pill" role="group" aria-label={label}>
+      <span className="rd-corner-lg" aria-hidden="true">
+        <FlipGlass width="100%" height="100%" radius={26} blur={4} />
+      </span>
+      {TABS.filter((t) => ids.includes(t.id)).map(({ id, label: name }, i) => (
+        <React.Fragment key={id}>
+          {i > 0 && <span className="rd-corner-sep" aria-hidden="true" />}
+          <button type="button" className="rd-corner-in qt-wide qt-tab" aria-pressed={tab === id} onClick={() => setTab(tab === id ? null : id)}>
+            {name}
+          </button>
+        </React.Fragment>
+      ))}
+    </div>
+  );
   // ?tab=analytics (e.g. from the flip book's week bars) opens that tab
   useEffect(() => {
     const want = new URLSearchParams(window.location.search).get("tab");
@@ -92,7 +112,7 @@ export function UserProfile({ userId }: UserProfileProps) {
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3 }}
-      className="mx-auto max-w-5xl px-4 py-8 sm:px-8 sm:py-10"
+      className="mx-auto max-w-[1200px] px-4 py-8 sm:px-8 sm:py-10"
     >
       <button
         onClick={() => router.back()}
@@ -124,14 +144,8 @@ export function UserProfile({ userId }: UserProfileProps) {
         {isSelf && (
           <div className="flex items-start gap-3">
             <input ref={photo.inputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => void photo.onFile(e.target.files?.[0])} />
-            <div className="flex flex-col items-end gap-1">
-              {devDataStore.getAvatar(userId) && (
-                <Button variant="ghost" size="icon" onClick={photo.remove} aria-label="Remove profile photo">
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              )}
-              {photo.error && <p className="text-xs text-accent-extreme">{photo.error}</p>}
-            </div>
+            {/* removing the photo now lives in the Settings tab */}
+            {photo.error && <p className="text-xs text-accent-extreme">{photo.error}</p>}
             <ProfileQr userId={userId} />
           </div>
         )}
@@ -148,12 +162,25 @@ export function UserProfile({ userId }: UserProfileProps) {
       </Card>
 
       {isSelf && (
-        <nav aria-label="Your pages" className="mb-8 flex flex-wrap gap-2">
-          {TABS.map(({ id, label }) => (
-            <Button key={id} size="sm" variant={tab === id ? "primary" : "outline"} aria-pressed={tab === id} onClick={() => setTab(tab === id ? null : id)}>
-              {label}
-            </Button>
-          ))}
+        // the quiz's liquid glass buttons (the flip book's corner buttons); the open tab is filled
+        <nav aria-label="Your pages" className="qt-glass mb-8 flex flex-wrap gap-2.5">
+          {/* Dashboard | Notes in one glass capsule, then Calendar / Reading history / Analytics / Time spent /
+              Past test attempts in another (like the quiz's Prev | Skip), then Settings as a round icon button */}
+          {tabGroup(["dashboard", "notes"], "Dashboard and notes")}
+          {tabGroup(GROUPED_TABS, "Your activity")}
+          <button
+            type="button"
+            className="rd-corner qt-tab"
+            aria-pressed={tab === "settings"}
+            onClick={() => setTab(tab === "settings" ? null : "settings")}
+            aria-label="Settings"
+            title="Settings"
+          >
+            <span className="rd-corner-lg" aria-hidden="true">
+              <FlipGlass width="100%" height="100%" radius={26} blur={4} />
+            </span>
+            <SettingsIcon size={20} strokeWidth={1.75} aria-hidden="true" />
+          </button>
         </nav>
       )}
 
@@ -169,7 +196,7 @@ export function UserProfile({ userId }: UserProfileProps) {
       {isSelf && tab === "analytics" && <AnalyticsPanel />}
       {isSelf && tab === "time" && <TimeAnalysisPanel />}
       {isSelf && tab === "attempts" && <TestAttemptsPanel showHeading={false} />}
-      {isSelf && tab === "settings" && <SettingsPanel />}
+      {isSelf && tab === "settings" && <ProfileSettingsPanel userId={userId} />}
 
       {!(isSelf && tab) &&
         (authoredStories.length === 0 ? (

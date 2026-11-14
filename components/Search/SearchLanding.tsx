@@ -36,8 +36,10 @@ function Headline({ text, accent }: { text: string; accent: string }) {
   const lead = at < 0 ? text : text.slice(0, at);
   return (
     <>
-      {lead.slice(0, 1)}
-      <span style={{ color: WITTY_MUTED }}>{lead.slice(1)}</span>
+      {/* "Learn at the": a black-to-grey gradient */}
+      <span className="bg-clip-text text-transparent" style={{ backgroundImage: `linear-gradient(to right, rgb(var(--ink)), ${WITTY_MUTED})` }}>
+        {lead}
+      </span>
       {at >= 0 && (
         <>
           <span className="bg-gradient-to-r from-accent-slow to-accent-medium bg-clip-text text-transparent">{accent}</span>

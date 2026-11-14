@@ -67,12 +67,13 @@ export function AudienceMarquee() {
     el.scrollBy({ left: dir * Math.max(280, el.clientWidth * 0.8), behavior: "smooth" });
   }
 
-  const btn = "flex h-10 w-10 items-center justify-center rounded-full bg-[#1d1d1f]/85 text-white transition-colors hover:bg-[#1d1d1f] disabled:opacity-35 disabled:hover:bg-[#1d1d1f]/85";
+  // same size as the quiz's round buttons (52px), original colours
+  const btn = "flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[#1d1d1f]/85 text-white transition-colors hover:bg-[#1d1d1f] disabled:opacity-35 disabled:hover:bg-[#1d1d1f]/85";
 
   return (
     <section aria-labelledby="aud-h">
       <div className="text-center">
-        <h2 id="aud-h" className="font-display text-3xl leading-tight text-ink sm:text-5xl">For every ambitious mind.</h2>
+        <h2 id="aud-h" className="font-display text-3xl !font-semibold leading-tight tracking-[-0.03em] sm:text-4xl"><span className="text-ink">For every</span>{" "}<span className="text-ink-muted">ambitious mind.</span></h2>
         <p className="mx-auto mt-5 max-w-2xl text-lg text-ink-muted">
           Whatever you are preparing for, write your own notes as stories, quiz yourself, share them with people on the same path, and watch your reading speed climb.
         </p>

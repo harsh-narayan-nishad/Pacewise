@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Circle, Flag } from "lucide-react";
 import AnimatedList, { type AnimatedListEntry } from "@/components/ui/AnimatedList";
 import { StoryQuestion } from "@/types";
-import { LiquidGlass } from "@/components/ui/LiquidGlass";
+import FlipGlass from "@/components/FlipReader/ui/LiquidGlass";
 import { formatDuration } from "@/lib/wpmCalculator";
 import { cn } from "@/lib/utils";
 
@@ -19,6 +20,8 @@ interface Props {
   /** When the test began (ms since epoch), for the live total-time readout. */
   startedAt: number | null;
   onSelect: (index: number) => void;
+  /** Where to render the filter buttons (the page's fixed bottom bar); rendered in place when not given. */
+  filterSlot?: HTMLElement | null;
 }
 
 // Re-skins the list with this app's own tokens, so it follows the dark / light / sepia theme.
@@ -35,7 +38,7 @@ const THEME_VARS = {
   "--al-ink": "rgb(var(--ink))",
   "--al-muted": "rgb(var(--ink-muted))",
   "--al-thumb": "rgb(var(--overlay) / 0.18)",
-  "--al-ring": "rgb(var(--ink) / 0.45)",
+  "--al-ring": "rgb(var(--ink) / 0.16)",
   "--al-ring-fill": "transparent",
   "--al-hover": "none",
   "--al-press": "none",
@@ -58,7 +61,7 @@ function statusLabel(status: QuestionStatus, marked: boolean): string {
 }
 
 /** Right-hand panel of the quiz: how many are completed, which are marked for review, and a Done button. */
-export function QuestionTracker({ questions, current, statuses, marked, startedAt, onSelect }: Props) {
+export function QuestionTracker({ questions, current, statuses, marked, startedAt, onSelect, filterSlot }: Props) {
   const [filter, setFilter] = useState<Filter | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -106,17 +109,69 @@ export function QuestionTracker({ questions, current, statuses, marked, startedA
     [visible, questions, statuses, marked, current]
   );
 
+  const filters = (
+        <div className="qt-glass flex items-center justify-center gap-2.5" role="group" aria-label="Filter questions">
+          {FILTERS.filter((f) => f.id === "completed").map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className="rd-corner qt-corner"
+              data-on={filter === id}
+              aria-pressed={filter === id}
+              onClick={() => setFilter(filter === id ? null : id)}
+              title={`${label} (${counts[id]})`}
+              aria-label={`${label}, ${counts[id]}`}
+            >
+              <span className="rd-corner-lg" aria-hidden="true">
+                <FlipGlass width="100%" height="100%" radius={26} blur={4} />
+              </span>
+              <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+              <span className="qt-filter-count" aria-hidden="true">{counts[id]}</span>
+            </button>
+          ))}
+          <div className="rd-corner-pill qt-corner-pill" role="group" aria-label="Marked for review and not completed">
+            <span className="rd-corner-lg" aria-hidden="true">
+              <FlipGlass width="100%" height="100%" radius={26} blur={4} />
+            </span>
+            {FILTERS.filter((f) => f.id !== "completed").map(({ id, label, Icon }, i) => (
+              <React.Fragment key={id}>
+                {i > 0 && <span className="rd-corner-sep" aria-hidden="true" />}
+                <button
+                  type="button"
+                  className="rd-corner-in qt-corner"
+                  data-on={filter === id}
+                  aria-pressed={filter === id}
+                  onClick={() => setFilter(filter === id ? null : id)}
+                  title={`${label} (${counts[id]})`}
+                  aria-label={`${label}, ${counts[id]}`}
+                >
+                  <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
+                  <span className="qt-filter-count" aria-hidden="true">{counts[id]}</span>
+                </button>
+              </React.Fragment>
+            ))}
+          </div>
+        </div>
+  );
+
   return (
-    <aside aria-label="Question tracker" className="rounded-[32px] bg-canvas-raised/30 p-4 backdrop-blur-xl sm:p-8 lg:sticky lg:top-24">
+    <aside aria-label="Question tracker" className="relative isolate rounded-[28px] p-4 sm:p-8 lg:sticky lg:top-24 lg:min-h-[calc(100dvh-6rem-84px)]">
+      {/* The flip book bar's background: the same liquid glass (radius 28, blur 4) in the flip book's glass colours. */}
+      <span className="qt-glass rd-corner-lg" aria-hidden="true">
+        <FlipGlass width="100%" height="100%" radius={28} blur={4} />
+      </span>
       <h2 className="font-display text-2xl leading-tight sm:text-3xl tracking-[-0.03em] text-ink">Your progress</h2>
 
       {/* Progress, in the style of the macOS volume HUD: a glass card with a title, a track with end icons, and tick dots. */}
-      <LiquidGlass radius={22} frost={0.3} className="mt-4 border border-overlay/10 px-4 py-4">
+      <div className="relative mt-4 overflow-hidden rounded-[22px] border border-overlay/10 bg-transparent px-4 py-4">
         <div className="flex items-baseline justify-between gap-3">
           <span className="text-[15px] font-medium text-ink">
             {completed} of {questions.length} completed
           </span>
-          {marked.size > 0 && <span className="text-xs text-ink-muted">{marked.size} marked for review</span>}
+          <span className="flex items-baseline gap-3">
+            {marked.size > 0 && <span className="text-xs text-ink-muted">{marked.size} marked for review</span>}
+            <span className="font-mono text-[15px] tabular-nums text-ink" aria-label="Test time" aria-live="off">{formatDuration(elapsed)}</span>
+          </span>
         </div>
         <div className="mt-3 flex items-center gap-3 text-ink-muted">
           <Circle className="h-3.5 w-3.5 shrink-0" />
@@ -130,13 +185,7 @@ export function QuestionTracker({ questions, current, statuses, marked, startedA
             <span key={i} className="h-[3px] w-[3px] rounded-full bg-ink-faint" />
           ))}
         </div>
-      </LiquidGlass>
-
-      {/* Whole-test clock, shown on its own. */}
-      <LiquidGlass radius={22} frost={0.3} className="mt-3 flex items-center justify-between border border-overlay/10 px-4 py-3">
-        <span className="text-[15px] font-medium text-ink">Total test time</span>
-        <span className="font-mono text-[15px] text-ink" aria-live="off">{formatDuration(elapsed)}</span>
-      </LiquidGlass>
+      </div>
 
       <div className="mt-5">
         <AnimatedList
@@ -158,33 +207,14 @@ export function QuestionTracker({ questions, current, statuses, marked, startedA
           loop={false}
           animateOnce
           initialSelectedIndex={-1}
+          selectedIndex={visible.indexOf(current)}
           style={THEME_VARS}
         />
       </div>
 
-      <div className="mt-6 flex items-center justify-center gap-4" role="group" aria-label="Filter questions">
-        {FILTERS.map(({ id, label, Icon }) => {
-          const active = filter === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              title={`${label} (${counts[id]})`}
-              aria-label={`${label}, ${counts[id]}`}
-              aria-pressed={active}
-              onClick={() => setFilter(active ? null : id)}
-              className={cn("relative h-14 w-14 rounded-full transition-transform hover:scale-105", active && "scale-105")}
-            >
-              <LiquidGlass radius={28} frost={0.3} className={cn("grid h-full w-full place-items-center rounded-full border-2 border-accent-medium text-accent-medium transition-colors", active ? "bg-white" : "bg-white/75")}>
-                <Icon className="h-5 w-5" strokeWidth={2.25} />
-              </LiquidGlass>
-              <span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full border border-accent-medium bg-white px-1 text-[11px] font-medium text-accent-medium">
-                {counts[id]}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Filters in the flip book's top-right corner style: Completed alone as a round glass button (like Search),
+          Marked for review and Not completed together in one glass capsule (like Full screen / Open files / Hide). */}
+      {filterSlot ? createPortal(filters, filterSlot) : <div className="mt-6">{filters}</div>}
     </aside>
   );
 }

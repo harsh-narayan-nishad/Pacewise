@@ -76,7 +76,8 @@ export function TopNav() {
   // navbar's search visible *at the same time* as the landing page's own
   // search box, since `isReading` is false on the landing page too —
   // fixed by also requiring a story to be loaded.
-  const showNavbarSearch = Boolean(state.story) && !isReading;
+  // Not on the quiz page: it has no navbar search.
+  const showNavbarSearch = Boolean(state.story) && !isReading && pathname !== "/questions";
   // Reading mode (free-scroll article at /read): same navbar timer, no practice widgets.
   const inReadingMode = pathname === "/read" && Boolean(state.story);
   const showTimer = isReading || inReadingMode;

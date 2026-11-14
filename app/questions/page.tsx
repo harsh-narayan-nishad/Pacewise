@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Flag, SkipForward } from "lucide-react";
 import { QuestionTracker, type QuestionStatus } from "@/components/Quiz/QuestionTracker";
+import { QuizBottomBar } from "@/components/Quiz/QuizBottomBar";
+import FlipGlass from "@/components/FlipReader/ui/LiquidGlass";
 import { Button } from "@/components/ui/button";
 import { useReadingState, useReadingDispatch } from "@/contexts/ReadingContext";
 import { PageLoader } from "@/components/ui/PageLoader";
@@ -35,6 +37,8 @@ export default function QuestionsPage() {
   const [count, setCount] = useState(Math.min(5, maxAvailable));
   const [index, setIndex] = useState(0);
   const [marked, setMarked] = useState<Set<number>>(new Set());
+  /** Where the tracker puts its filter buttons: the right side of the fixed bottom bar. */
+  const [filterSlot, setFilterSlot] = useState<HTMLDivElement | null>(null);
   /** undefined = untouched, null = skipped, number = chosen option. */
   const [picked, setPicked] = useState<Record<number, number | null>>({});
   /** Ticked options of multi-select questions, and typed text of numerical questions (drafts until submitted). */
@@ -189,22 +193,30 @@ export default function QuestionsPage() {
   const last = index === questions.length - 1;
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:gap-8 sm:px-6 sm:py-10 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-10">
-      <section aria-label="Quiz question" className="rounded-[32px] border border-overlay/10 bg-canvas-raised p-5 sm:p-10">
+    <div className="mx-auto grid max-w-6xl gap-6 px-4 pt-6 pb-44 sm:gap-8 sm:px-6 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-10 lg:pb-32">
+      <section aria-label="Quiz question" className="p-5 sm:p-10">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 text-sm text-ink-muted sm:mb-8">
           <span>
             Question {index + 1} of {questions.length}
           </span>
-          <button
-            onClick={toggleMark}
-            aria-pressed={marked.has(index)}
-            className={cn(
-              "flex items-center gap-1.5 rounded-full border px-4 py-2 text-sm transition-colors",
-              marked.has(index) ? "border-accent-fast bg-accent-fast/10 text-ink" : "border-overlay/15 text-ink-muted hover:border-overlay/30 hover:text-ink"
-            )}
-          >
-            <Flag className="h-4 w-4" /> {marked.has(index) ? "Marked for review" : "Mark for review"}
-          </button>
+          {/* the same liquid glass button as the quiz's other buttons (the flip book's corner buttons) */}
+          <span className="qt-glass inline-flex">
+            <button
+              type="button"
+              onClick={toggleMark}
+              aria-pressed={marked.has(index)}
+              data-on={marked.has(index)}
+              aria-label={marked.has(index) ? "Marked for review" : "Mark for review"}
+              className="rd-corner qt-mark"
+            >
+              <span className="rd-corner-lg" aria-hidden="true">
+                <FlipGlass width="100%" height="100%" radius={26} blur={4} />
+              </span>
+              <Flag size={20} strokeWidth={1.75} aria-hidden="true" />
+              {/* the label appears on hover (and keyboard focus) */}
+              <span className="qt-mark-tip" aria-hidden="true">{marked.has(index) ? "Marked for review" : "Mark for review"}</span>
+            </button>
+          </span>
         </div>
 
         {(current.chapter || current.topic || current.year) && (
@@ -294,24 +306,32 @@ export default function QuestionsPage() {
           </div>
         )}
 
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-2 sm:mt-10 sm:gap-3">
-          <Button variant="ghost" onClick={() => goTo(index - 1)} disabled={index === 0}>
-            <ChevronLeft className="h-4 w-4" /> Prev
-          </Button>
-          <Button variant="ghost" onClick={skip} disabled={last && picked[index] !== undefined}>
-            <SkipForward className="h-4 w-4" /> Skip
-          </Button>
-          {last ? (
-            <Button onClick={done}>Finish</Button>
-          ) : (
-            <Button onClick={() => goTo(index + 1)}>
-              Next <ChevronRight className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
       </section>
 
-      <QuestionTracker questions={questions} current={index} statuses={statuses} marked={marked} startedAt={state.quizStartedAt} onSelect={goTo} />
+      <QuestionTracker questions={questions} current={index} statuses={statuses} marked={marked} startedAt={state.quizStartedAt} onSelect={goTo} filterSlot={filterSlot} />
+
+      {/* Prev / Skip / Next and the tracker's filters, fixed at the bottom of the screen in the flip book's glass
+          button style, lined up with the two columns above. */}
+      <QuizBottomBar filterSlotRef={setFilterSlot}>
+        <div className="rd-corner-pill" role="group" aria-label="Previous and skip">
+          <span className="rd-corner-lg" aria-hidden="true">
+            <FlipGlass width="100%" height="100%" radius={26} blur={4} />
+          </span>
+          <button type="button" className="rd-corner-in qt-wide" onClick={() => goTo(index - 1)} disabled={index === 0}>
+            <ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" /> Prev
+          </button>
+          <span className="rd-corner-sep" aria-hidden="true" />
+          <button type="button" className="rd-corner-in qt-wide" onClick={skip} disabled={last && picked[index] !== undefined}>
+            <SkipForward size={18} strokeWidth={1.75} aria-hidden="true" /> Skip
+          </button>
+        </div>
+        <button type="button" className="rd-corner qt-wide qt-primary" onClick={last ? done : () => goTo(index + 1)}>
+          <span className="rd-corner-lg" aria-hidden="true">
+            <FlipGlass width="100%" height="100%" radius={26} blur={4} />
+          </span>
+          {last ? "Finish" : <>Next <ChevronRight size={18} strokeWidth={1.75} aria-hidden="true" /></>}
+        </button>
+      </QuizBottomBar>
     </div>
   );
 }

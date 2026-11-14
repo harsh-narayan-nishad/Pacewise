@@ -177,7 +177,7 @@ export function VideoShowcase() {
 
       {/* Heading and caption below the video. */}
       <div className="mx-auto mt-10 max-w-6xl px-6 sm:mt-12 sm:px-8">
-        <h2 id="video-h" className="font-display text-3xl leading-tight text-ink sm:text-5xl">Read faster. Remember more.</h2>
+        <h2 id="video-h" className="font-display text-3xl !font-semibold leading-tight tracking-[-0.03em] sm:text-4xl"><span className="text-ink">Read faster.</span>{" "}<span className="text-ink-muted">Remember more.</span></h2>
         <p className="mx-auto mt-5 max-w-xl text-lg text-ink-muted">{t.caption}</p>
       </div>
     </section>

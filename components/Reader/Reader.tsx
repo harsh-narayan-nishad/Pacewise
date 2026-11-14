@@ -83,7 +83,7 @@ export function Reader({ story, fonts, trackRef, viewportRef, reserveSpeedometer
         ref={viewportRef}
         className={cn(
           "no-scrollbar flex h-full w-full items-start justify-center overflow-hidden px-6 sm:px-10 lg:px-14",
-          reserveSpeedometerColumn && "lg:w-[85vw]"
+          reserveSpeedometerColumn && "rp-reserve-left"
         )}
       >
         <div

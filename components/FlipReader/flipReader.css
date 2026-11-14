@@ -928,3 +928,106 @@ body:has(.reader[data-rtheme='night']) .ql {
     --ql-c-keyword: #ff7b72; --ql-c-string: #a5d6ff; --ql-c-comment: #8b949e; --ql-c-number: #79c0ff; --ql-c-type: #ffa657;
     --ql-c-func: #d2a8ff; --ql-c-punct: #c9d1d9; --ql-c-tag: #7ee787; --ql-c-attr: #79c0ff; --ql-c-plain: #e6edf3;
 }
+
+/* =====================================================================
+   Reading page: the controls (speed, progress, break) in a left side panel in the page editor's design
+   (LiquidGlass panel + Magic Bento cards). The story scrolls in the area to its right.
+   ===================================================================== */
+:root { --rp-w: clamp(300px, 26.5vw, 420px); }
+@media (min-width: 1024px) {
+    .rp-reserve-left { margin-left: calc(var(--rp-w) + 20px); width: calc(100vw - var(--rp-w) - 20px) !important; }
+}
+.rp-panel, .qt-glass {
+    width: var(--rp-w);
+    font-family: 'PP Neue Montreal', 'Inter', 'Söhne', ui-sans-serif, system-ui, sans-serif;
+    /* the editor's night panel colours (see .reader) */
+    --fg: #edeef0; --fg-dim: rgba(237, 238, 240, 0.62); --line: rgba(255, 255, 255, 0.1);
+    --chip: rgba(255, 255, 255, 0.08); --chip-hover: rgba(255, 255, 255, 0.15); --panel: rgba(20, 21, 24, 0.94);
+    --accent: #edeef0; --accent-fg: #0b0c0e;
+    --glass-tint: rgba(20, 21, 24, 0.4);
+    --glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.3);
+    --glass-edge: rgba(255, 255, 255, 0.14); --glass-text-shadow: none; --glow-a: 0.07; --rim-a: 0.8;
+    color: var(--fg);
+}
+.rp-panel, .rp-panel *, .qt-glass, .qt-glass * { box-sizing: border-box; }
+/* day / sepia: the editor's day panel colours */
+:root[data-theme='light'] .rp-panel, :root[data-theme='sepia'] .rp-panel,
+:root[data-theme='light'] .qt-glass, :root[data-theme='sepia'] .qt-glass {
+    --fg: #16171a; --fg-dim: rgba(22, 23, 26, 0.6); --line: rgba(15, 15, 15, 0.12);
+    --chip: rgba(15, 15, 15, 0.07); --chip-hover: rgba(15, 15, 15, 0.13); --panel: rgba(251, 251, 250, 0.96);
+    --accent: #16171a; --accent-fg: #fbfbfa;
+    --glass-tint: rgba(255, 255, 255, 0.42);
+    --glass-shadow: 0 12px 36px rgba(20, 20, 20, 0.16), 0 2px 8px rgba(20, 20, 20, 0.08);
+    --glass-edge: rgba(255, 255, 255, 0.7); --glow-a: 0.45; --rim-a: 1;
+}
+:root[data-theme='sepia'] .rp-panel, :root[data-theme='sepia'] .qt-glass {
+    --fg: #2b2417; --fg-dim: rgba(43, 36, 23, 0.62); --chip: rgba(43, 36, 23, 0.08);
+    --accent: #2b2417; --accent-fg: #f4ecd8; --glass-tint: rgba(244, 236, 216, 0.42);
+}
+/* the Magic Bento cards stay dark in every theme (as in the editor), so the app's ink tokens switch to night inside */
+.rp-bento { --ink: 237 238 240; --ink-muted: 154 156 163; --ink-faint: 91 93 100; --canvas-raised: 20 21 24; --overlay: 255 255 255; }
+/* the panel's content fills the glass (LiquidGlass's content box is a flex row, which would shrink it to fit),
+   so the Magic Bento measures the full panel width and its cards span it */
+.rp-panel .pe-panel { width: 100%; min-width: 0; }
+.rp-panel .pe-bento { width: 100%; min-width: 0; }
+/* Break card, in the editor's control style: an uppercase label, the clock, then two chip-style stat tiles.
+   Fixed layout in both states so pausing does not shift or re-animate the card. */
+.rp-break { display: grid; gap: 12px; }
+.rp-break .rd-ied-h { transition: color 0.2s; }
+.rp-break-icon { transition: color 0.2s; }
+.rp-break[data-paused] .rp-break-icon { color: #e8b04b; }
+.rp-break-clock { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--fg-dim); transition: color 0.2s; }
+.rp-break[data-paused] .rp-break-clock { color: var(--fg); }
+.rp-break-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rp-break-stat { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border-radius: 14px; background: var(--chip); border: 1px solid var(--chip-line); }
+.rp-break-stat > span { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fg-dim); }
+.rp-break-stat > strong { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--fg); white-space: nowrap; transition: color 0.2s; }
+.rp-break-stat[data-warn] > strong { color: #e8b04b; }
+/* no pill header in the reader's panel: the cards take the whole height */
+.rp-panel .pe-panel { grid-template-rows: minmax(0, 1fr); }
+
+/* Quiz filters: the flip book's top-right corner buttons (a round glass button + a glass capsule), placed in flow
+   instead of pinned to a corner, each with its count as a small badge */
+.qt-glass { width: auto; --focus: #7fc97f; }
+:root[data-theme='light'] .qt-glass, :root[data-theme='sepia'] .qt-glass { --focus: #3f8f3f; }
+.qt-glass .rd-corner, .qt-glass .rd-corner-pill { position: relative; top: auto; right: auto; bottom: auto; }
+.qt-corner { position: relative; }
+.qt-corner[data-on='true'] { color: var(--focus); }
+.qt-filter-count {
+    position: absolute; top: 2px; right: 2px; z-index: 1; display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px;
+    border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 10px; font-weight: 600; line-height: 1;
+    font-variant-numeric: tabular-nums; text-shadow: none;
+}
+.qt-corner[data-on='true'] .qt-filter-count { background: var(--focus); color: #0b0c0e; }
+/* Quiz bottom bar: Prev / Skip / Next in the same glass buttons, with a label next to the icon */
+.qt-wide { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; padding: 0 16px; font: inherit; font-size: 15px; font-weight: 500; }
+.rd-corner.qt-wide { padding: 0 22px; }
+.qt-primary { font-weight: 600; }
+.rd-corner-in.qt-wide:hover:not(:disabled), .rd-corner.qt-wide:hover:not(:disabled) { color: var(--fg); }
+/* inside the capsule the badge sits a little further in, so on the last button it stays inside the capsule's round end */
+.rd-corner-pill .qt-filter-count { top: 5px; right: 6px; }
+/* Mark for review: the same glass button, a little smaller to sit beside "Question n of m"; amber when marked */
+.rd-corner.qt-mark { width: 52px; height: 52px; }
+.qt-mark-tip {
+    position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%) translateY(4px); padding: 6px 12px; border-radius: 999px;
+    background: var(--panel); color: var(--fg); box-shadow: var(--glass-shadow), inset 0 0 0 1px var(--glass-edge);
+    font-size: 13px; font-weight: 500; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.qt-mark:hover .qt-mark-tip, .qt-mark:focus-visible .qt-mark-tip { opacity: 1; transform: translateX(-50%) translateY(0); }
+.qt-mark[data-on='true'] { color: #e8b04b; }
+:root[data-theme='light'] .qt-mark[data-on='true'], :root[data-theme='sepia'] .qt-mark[data-on='true'] { color: #b7791f; }
+/* Quiz glass in light / sepia: on the plain light page the white glass needs a hairline edge and a firmer shadow
+   to read as a surface (dark mode unchanged) */
+:root[data-theme='light'] .qt-glass {
+    --glass-tint: rgba(255, 255, 255, 0.9);
+    --glass-edge: rgba(15, 15, 15, 0.16);
+    --glass-shadow: 0 0 0 1px rgba(15, 15, 15, 0.12), 0 14px 40px rgba(20, 20, 20, 0.14), 0 3px 10px rgba(20, 20, 20, 0.09);
+}
+:root[data-theme='sepia'] .qt-glass {
+    --glass-tint: rgba(250, 244, 228, 0.75);
+    --glass-edge: rgba(43, 36, 23, 0.14);
+    --glass-shadow: 0 0 0 1px rgba(43, 36, 23, 0.1), 0 10px 30px rgba(90, 74, 40, 0.14), 0 2px 6px rgba(90, 74, 40, 0.08);
+}
+/* Profile tabs: the same glass buttons; the open tab is filled with the accent instead of glass */
+.qt-tab[aria-pressed='true'] { background: var(--accent); color: var(--accent-fg); text-shadow: none; }
+.qt-tab[aria-pressed='true'] .rd-corner-lg { display: none; }

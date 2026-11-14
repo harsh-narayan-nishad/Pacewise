@@ -85,8 +85,8 @@ function Topics() {
   return (
     <section aria-labelledby="topics-h">
       <div className="mb-12 flex items-end justify-between gap-4">
-        <h2 id="topics-h" className="font-display text-3xl leading-tight text-ink sm:text-4xl">
-          Topics readers love on {BRAND_NAME}
+        <h2 id="topics-h" className="font-display text-3xl !font-semibold leading-tight tracking-[-0.03em] sm:text-4xl">
+          <span className="text-ink">Topics readers love</span>{" "}<span className="text-ink-muted">on {BRAND_NAME}</span>
         </h2>
         {topics.length > 6 && (
           <button onClick={() => setAll((v) => !v)} className="flex shrink-0 items-center gap-1.5 text-base text-ink-muted transition-colors hover:text-ink">
@@ -167,7 +167,7 @@ function Performance() {
 
   return (
     <section aria-labelledby="perf-h">
-      <h2 id="perf-h" className="font-display text-3xl leading-tight text-ink sm:text-5xl">Performance that stands out</h2>
+      <h2 id="perf-h" className="font-display text-3xl !font-semibold leading-tight tracking-[-0.03em] sm:text-4xl"><span className="text-ink">Performance</span>{" "}<span className="text-ink-muted">that stands out</span></h2>
       <p className="mt-5 max-w-2xl text-lg text-ink-muted">
         Your own numbers, straight from your reading sessions: your fastest reads, your best quiz scores, and how steadily you show up.
       </p>

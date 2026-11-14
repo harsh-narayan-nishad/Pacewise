@@ -10,6 +10,8 @@ interface BreakTimerProps {
   currentBreakMs: number;
   todayBreakMs: number;
   reductionPercent: number;
+  /** Drop the card chrome (border, background, fixed width) when shown inside another card, e.g. the reader side panel. */
+  bare?: boolean;
 }
 
 /**
@@ -24,7 +26,7 @@ interface BreakTimerProps {
  * lightweight modal-style card instead, since there's no reserved column
  * to dock into.
  */
-export function BreakTimer({ currentBreakMs, todayBreakMs, reductionPercent }: BreakTimerProps) {
+export function BreakTimer({ currentBreakMs, todayBreakMs, reductionPercent, bare = false }: BreakTimerProps) {
   const showReductionHint = reductionPercent >= 1;
 
   return (
@@ -33,7 +35,11 @@ export function BreakTimer({ currentBreakMs, todayBreakMs, reductionPercent }: B
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.92, y: -6 }}
       transition={{ type: "spring", stiffness: 260, damping: 24 }}
-      className="w-56 rounded-2xl border border-overlay/10 bg-canvas-raised/80 p-3.5 text-center shadow-themed backdrop-blur-xl"
+      className={
+        bare
+          ? "w-full text-center"
+          : "w-56 rounded-2xl border border-overlay/10 bg-canvas-raised/80 p-3.5 text-center shadow-themed backdrop-blur-xl"
+      }
     >
       <div className="mb-1 flex items-center justify-center gap-1.5 text-xs font-medium text-ink">
         <Coffee className="h-3.5 w-3.5 text-accent-fast" />

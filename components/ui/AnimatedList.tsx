@@ -24,6 +24,8 @@ interface AnimatedListProps {
   onItemSelect?: (item: AnimatedListItem, index: number) => void;
   renderItem?: (item: AnimatedListItem, index: number, isSelected: boolean) => ReactNode;
   initialSelectedIndex?: number;
+  /** Controlled selection: when given, the selected item (and its ring) follows this index. */
+  selectedIndex?: number;
   selectOnHover?: boolean;
   enableArrowNavigation?: boolean;
   loop?: boolean;
@@ -144,6 +146,7 @@ const AnimatedList = ({
   onItemSelect,
   renderItem,
   initialSelectedIndex = -1,
+  selectedIndex,
   selectOnHover = true,
   enableArrowNavigation = true,
   loop = false,
@@ -173,7 +176,10 @@ const AnimatedList = ({
   const engineRef = useRef<Engine | null>(null);
   const keyboardRef = useRef(false);
   const navigatingRef = useRef(false);
-  const [selected, setSelected] = useState(initialSelectedIndex);
+  const [selected, setSelected] = useState(selectedIndex ?? initialSelectedIndex);
+  useEffect(() => {
+    if (selectedIndex !== undefined) setSelected(selectedIndex);
+  }, [selectedIndex]);
   const baseId = useId();
   const settings = {
     items,
@@ -512,6 +518,8 @@ const AnimatedList = ({
       ref={rootRef}
       className={`${ROOT_CLASS} ${frame ? FRAMED_CLASS : ''} ${className}`.replace(/\s+/g, ' ').trim()}
       data-animated={animation !== 'none' ? '' : undefined}
+      // controlled selection: after hovering around, the ring goes back to the given item when the pointer leaves
+      onPointerLeave={selectedIndex !== undefined ? () => setSelected(selectedIndex) : undefined}
       style={
         {
           ...(THEMES[theme] ?? THEMES.dark),

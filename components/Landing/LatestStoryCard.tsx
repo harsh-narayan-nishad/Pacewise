@@ -90,7 +90,7 @@ export function LatestStoryCard({ story: initialStory }: { story: StoryData }) {
 
   return (
     <article
-      className="group relative isolate flex aspect-[3/4] w-full flex-col rounded-[44px] p-7 shadow-[0_30px_60px_-24px_rgba(20,20,40,0.35)] transition-shadow duration-300 hover:shadow-[0_36px_70px_-22px_rgba(20,20,40,0.42)] sm:p-8"
+      className="group relative isolate flex aspect-[3/4] w-full flex-col rounded-[44px] p-7 sm:p-8"
       style={{ color: ink }}
     >
       {/* Background: the cover colours (or the cover photo), clipped to the card's rounded shape. */}

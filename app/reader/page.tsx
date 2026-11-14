@@ -6,7 +6,7 @@ import { AnimatePresence } from "framer-motion";
 import { Reader } from "@/components/Reader/Reader";
 import { MediaReader } from "@/components/Reader/MediaReader";
 import { Controls } from "@/components/Controls/Controls";
-import { Speedometer } from "@/components/Speedometer/Speedometer";
+import { ReaderSidePanel } from "@/components/Reader/ReaderSidePanel";
 import { BreakTimer } from "@/components/BreakTimer/BreakTimer";
 import { useReadingState, useReadingDispatch } from "@/contexts/ReadingContext";
 import { useReadingEngine } from "@/hooks/useReadingEngine";
@@ -17,7 +17,6 @@ import { useBreakTracker } from "@/hooks/useBreakTracker";
 import {
   durationForWpm,
   effectiveWpm as computeEffectiveWpm,
-  formatDuration,
   storyWordCount,
   wpmReductionPercent,
 } from "@/lib/wpmCalculator";
@@ -192,47 +191,21 @@ export default function ReaderPage() {
             />
           )}
 
-          {/* Desktop: a dedicated 15vw column on the right (the reading
-              viewport itself is clamped to the left 85vw — see
-              Reader.tsx's `reserveSpeedometerColumn`), full height, with
-              the Speedometer and — while paused — the break timer centered
-              inside it. A real width split rather than an independent
-              fixed offset, so this column and the reading column can
-              never overlap regardless of screen width. */}
-          <div className="pointer-events-none fixed right-0 top-0 z-20 hidden h-full w-[15vw] flex-col items-center justify-center gap-6 lg:flex">
-            <Speedometer wpm={actualWpm} />
-
-            {/* Relocated from the old second navbar (ProgressBar) — same
-                data (unit counter, % complete, words/time remaining), now
-                docked under the dial instead of its own top bar. */}
-            <div className="pointer-events-auto flex w-40 flex-col items-center gap-1 rounded-xl border border-overlay/10 bg-canvas-raised px-3 py-2.5 text-center shadow-themed">
-              <span className="text-xs text-ink-muted">
-                {unitLabel} {Math.min(currentUnit + 1, totalUnits)} / {totalUnits}
-              </span>
-              <span className="font-mono text-sm text-ink">{Math.round(state.progress * 100)}%</span>
-              <div className="h-1 w-full overflow-hidden rounded-full bg-overlay/10">
-                <div
-                  className="h-full rounded-full bg-accent-medium transition-[width] duration-150 ease-linear"
-                  style={{ width: `${state.progress * 100}%` }}
-                />
-              </div>
-              <span className="text-[11px] text-ink-muted">
-                {wordsRemaining} words · {formatDuration(msRemaining)} left
-              </span>
-            </div>
-
-            <AnimatePresence>
-              {breakTracker.isPaused && (
-                <div className="pointer-events-auto">
-                  <BreakTimer
-                    currentBreakMs={breakTracker.currentBreakMs}
-                    todayBreakMs={breakTracker.todayBreakMs}
-                    reductionPercent={liveReductionPercent}
-                  />
-                </div>
-              )}
-            </AnimatePresence>
-          </div>
+          {/* Desktop: the controls (speed dial, progress, break timer) in a left side panel in the page editor's
+              design; the reading viewport sits to its right (see Reader.tsx's `reserveSpeedometerColumn`). */}
+          <ReaderSidePanel
+            wpm={actualWpm}
+            progress={state.progress}
+            unitLabel={unitLabel}
+            currentUnit={currentUnit}
+            totalUnits={totalUnits}
+            wordsRemaining={wordsRemaining}
+            msRemaining={msRemaining}
+            isPaused={breakTracker.isPaused}
+            currentBreakMs={breakTracker.currentBreakMs}
+            todayBreakMs={breakTracker.todayBreakMs}
+            reductionPercent={liveReductionPercent}
+          />
 
           {/* Mobile / tablet: no reserved gutter exists below `lg`, so the
               break card centers itself as a lightweight modal-style
