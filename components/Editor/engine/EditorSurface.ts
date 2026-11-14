@@ -346,6 +346,20 @@ export class EditorSurface {
     this.record();
   }
 
+  /**
+   * Formats several code blocks with one click, as ONE undo step. When the current selection spans code blocks,
+   * only those are formatted; otherwise every code block in the document is.
+   */
+  formatCodeBlocks(): { formatted: number; total: number } {
+    const all = Array.from(this.widgets).filter((w) => w.root.isConnected);
+    const r = this.currentRange();
+    const inSelection = r && !r.collapsed ? all.filter((w) => r.intersectsNode(w.root)) : [];
+    const targets = inSelection.length ? inSelection : all;
+    let formatted = 0;
+    if (targets.length) this.transact(() => { targets.forEach((w) => { if (w.formatSilently()) formatted += 1; }); });
+    return { formatted, total: targets.length };
+  }
+
   setCodePrefsForAll(p: Partial<CodePrefs>): void { this.widgets.forEach((w) => w.setPrefs(p)); }
   private exitWidget(w: CodeBlockWidget): void {
     let next = w.root.nextElementSibling as HTMLElement | null;

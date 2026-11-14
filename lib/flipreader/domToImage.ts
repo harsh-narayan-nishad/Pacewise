@@ -24,6 +24,16 @@ function inlineStyles(src: Element, dst: Element): void {
     const a = src.children;
     const b = dst.children;
     for (let i = 0; i < a.length && i < b.length; i += 1) inlineStyles(a[i], b[i]);
+    // A floated ::before (the band that makes a paragraph continue on the next sheet in the document editor) is not
+    // part of the copy, so it is added as a real element with the same size and shape (after the children above,
+    // so their order still matches).
+    const pb = getComputedStyle(src, '::before');
+    if (pb.float !== 'none' && pb.content !== 'none' && pb.content !== 'normal') {
+        const band = document.createElement('span');
+        for (const p of ['float', 'width', 'height', 'shape-outside', 'margin-top', 'margin-bottom', 'clear']) band.style.setProperty(p, pb.getPropertyValue(p));
+        band.style.setProperty('display', 'block');
+        dst.insertBefore(band, dst.firstChild);
+    }
 }
 
 async function toDataUrl(url: string): Promise<string> {
@@ -35,6 +45,81 @@ async function toDataUrl(url: string): Promise<string> {
         r.onerror = () => reject(r.error);
         r.readAsDataURL(blob);
     });
+}
+
+/* ---------------- web fonts inside the picture ----------------
+ * The page is drawn through an SVG image, and an SVG image cannot load the page's web fonts (Inter, JetBrains Mono …
+ * from Google Fonts). Without them the text falls back to another font whose lines wrap differently from what was
+ * measured, so text ends up cut at the page edges. The fonts the content uses are therefore embedded (as data URLs). */
+
+const fontData = new Map<string, Promise<string>>();
+const sheetText = new Map<string, Promise<string>>();
+const TRANSPARENT_PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+function cachedDataUrl(url: string): Promise<string> {
+    let p = fontData.get(url);
+    if (!p) {
+        p = toDataUrl(url);
+        fontData.set(url, p);
+        p.catch(() => fontData.delete(url));
+    }
+    return p;
+}
+
+/** The @font-face rules of every stylesheet, as text (a cross-origin sheet such as Google Fonts is fetched). */
+async function fontFaceBlocks(): Promise<Array<{ css: string; base: string }>> {
+    const out: Array<{ css: string; base: string }> = [];
+    for (const sheet of Array.from(document.styleSheets)) {
+        const base = sheet.href ?? location.href;
+        try {
+            for (const r of Array.from(sheet.cssRules)) if (r instanceof CSSFontFaceRule) out.push({ css: r.cssText, base });
+        } catch {
+            // cross-origin: read the sheet itself (Google Fonts allows it)
+            if (!sheet.href) continue;
+            let p = sheetText.get(sheet.href);
+            if (!p) {
+                p = fetch(sheet.href).then((r) => (r.ok ? r.text() : ''));
+                sheetText.set(sheet.href, p);
+            }
+            try {
+                const text = await p;
+                for (const m of text.matchAll(/@font-face\s*{[^}]*}/g)) out.push({ css: m[0], base });
+            } catch {
+                /* that sheet's fonts are simply not embedded */
+            }
+        }
+    }
+    return out;
+}
+
+const familyOf = (css: string) => (/font-family\s*:\s*([^;]+);?/i.exec(css)?.[1] ?? '').replace(/["']/g, '').trim().toLowerCase();
+
+/** CSS with the @font-face rules of the families used in `root`, their files embedded. Latin glyphs only. */
+async function embeddedFontCss(root: HTMLElement): Promise<string> {
+    const used = new Set<string>();
+    [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))].forEach((n) => {
+        n.style.fontFamily.split(',').forEach((f) => {
+            const name = f.replace(/["']/g, '').trim().toLowerCase();
+            if (name) used.add(name);
+        });
+    });
+    const rules: string[] = [];
+    for (const { css, base } of await fontFaceBlocks()) {
+        if (!used.has(familyOf(css))) continue;
+        const range = /unicode-range\s*:\s*([^;}]+)/i.exec(css)?.[1] ?? '';
+        if (range && !/U\+0000-00FF/i.test(range)) continue; // other alphabets' subsets are left out (they are big)
+        let out = css;
+        for (const m of Array.from(css.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g))) {
+            if (m[2].startsWith('data:')) continue;
+            try {
+                out = out.replace(m[0], `url("${await cachedDataUrl(new URL(m[2], base).href)}")`);
+            } catch {
+                /* this file could not be read: the font falls back as before */
+            }
+        }
+        rules.push(out);
+    }
+    return rules.join('\n');
 }
 
 /**
@@ -50,7 +135,9 @@ export async function elementToPageImages(
     background: string,
     name: string,
     /** when the element is already laid out as separate sheets (document mode), cut exactly along them */
-    sheets?: { height: number; gap: number; count: number }
+    sheets?: { height: number; gap: number; count: number },
+    /** when given, receives for each page the indices of the document blocks that start on it */
+    blocksOut?: number[][]
 ): Promise<ImageSource[]> {
     const w = Math.max(1, el.offsetWidth);
     const copy = el.cloneNode(true) as HTMLElement;
@@ -61,10 +148,10 @@ export async function elementToPageImages(
     // editing controls are not part of the page: the code blocks' toolbars and find bars, and the shadow
     // and page-break guides that mark the page on screen
     // "Add a header" / "Add a footer" prompts: invisible on the page, keeping their place so nothing moves
-    copy.querySelectorAll<HTMLElement>('.pe-hint').forEach((n) => n.style.setProperty('visibility', 'hidden'));
+    copy.querySelectorAll<HTMLElement>('.pe-hint, .pe-hint *').forEach((n) => n.style.setProperty('visibility', 'hidden'));
     if (sheets) {
         // the layout must not move: the toolbars become invisible instead of being taken out
-        copy.querySelectorAll<HTMLElement>('.sr-code-head, .sr-code-find').forEach((n) => n.style.setProperty('visibility', 'hidden'));
+        copy.querySelectorAll<HTMLElement>('.sr-code-head, .sr-code-head *, .sr-code-find, .sr-code-find *').forEach((n) => n.style.setProperty('visibility', 'hidden'));
         copy.querySelectorAll('.sr-code-input, .sr-code-line-hl').forEach((n) => n.remove());
     } else {
         copy.querySelectorAll('.sr-code-head, .sr-code-find, .sr-code-input, .sr-code-line-hl').forEach((n) => n.remove());
@@ -88,7 +175,8 @@ export async function elementToPageImages(
             try {
                 img.setAttribute('src', await toDataUrl(img.currentSrc || img.src));
             } catch {
-                img.remove();
+                // keeps its size (copied inline above), so nothing after it moves and the pages still line up
+                img.setAttribute('src', TRANSPARENT_PIXEL);
             }
         })
     );
@@ -108,10 +196,34 @@ export async function elementToPageImages(
     const padTop = parseFloat(cs.paddingTop) || 0;
     const padBottom = parseFloat(cs.paddingBottom) || 0;
     const h = Math.max(1, copy.scrollHeight);
+    // Where a page may break. A wrapper taller than a page (e.g. pasted content that arrives as one <div> of many
+    // paragraphs) would otherwise be cut through a line; its own blocks are break points instead. Only plain
+    // containers whose children are all blocks are opened; everything else stays one block, as before.
+    const pageRoom = w * (pageH / pageW) - padTop - padBottom;
+    const CONTAINER = /^(DIV|SECTION|ARTICLE|BLOCKQUOTE|UL|OL|DL|MAIN|ASIDE|HEADER|FOOTER|NAV|FIGURE)$/;
+    const breaks: Array<{ top: number; bottom: number }> = [];
+    const addBreaks = (b: HTMLElement) => {
+        const r = b.getBoundingClientRect();
+        const m = getComputedStyle(b);
+        const box = { top: r.top - top - parseFloat(m.marginTop || '0'), bottom: r.bottom - top };
+        const kids = Array.from(b.children) as HTMLElement[];
+        const openable =
+            box.bottom - box.top > pageRoom &&
+            CONTAINER.test(b.tagName) &&
+            !b.classList.contains('sr-code-widget') &&
+            kids.length > 0 &&
+            !Array.from(b.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim()) &&
+            !kids.some((c) => getComputedStyle(c).display.startsWith('inline'));
+        if (openable) kids.forEach(addBreaks);
+        else breaks.push(box);
+    };
+    copy.querySelectorAll<HTMLElement>('.sr-surface > *').forEach(addBreaks);
     host.remove();
 
     const xhtml = new XMLSerializer().serializeToString(copy);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject x="0" y="0" width="100%" height="100%">${xhtml}</foreignObject></svg>`;
+    const fontCss = await embeddedFontCss(copy).catch(() => '');
+    const defs = fontCss ? `<defs><style><![CDATA[${fontCss}]]></style></defs>` : '';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${defs}<foreignObject x="0" y="0" width="100%" height="100%">${xhtml}</foreignObject></svg>`;
     const img = new Image();
     img.decoding = 'sync';
     await new Promise<void>((resolve, reject) => {
@@ -134,13 +246,21 @@ export async function elementToPageImages(
             break;
         }
         // the last block that still fits whole; if none does, cut at the limit
-        const fits = blocks.filter((b) => b.bottom <= limit && b.bottom > from + 1);
+        const fits = breaks.filter((b) => b.bottom <= limit && b.bottom > from + 1);
         let to = fits.length ? fits[fits.length - 1].bottom : limit;
         if (to - from < room * 0.25) to = limit; // a nearly empty page: cut the big block instead
         slices.push({ from, to });
         // the next page starts at the next block's top (skipping the gap between blocks)
-        const next = blocks.find((b) => b.top >= to - 1);
+        const next = breaks.find((b) => b.top >= to - 1);
         from = next && next.top < to + room ? Math.max(to, next.top) : to;
+    }
+
+    if (blocksOut) {
+        blocksOut.length = 0;
+        slices.forEach((s, i) => {
+            const last = i === slices.length - 1;
+            blocksOut.push(blocks.map((b, j) => (b.top >= s.from - 1 && (last || b.top < s.to - 1) ? j : -1)).filter((j) => j >= 0));
+        });
     }
 
     const k = pageW / w;

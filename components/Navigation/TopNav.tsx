@@ -11,6 +11,7 @@ import { ThemeSwitch } from "@/components/Navigation/ThemeSwitch";
 import { ProfileMenu } from "@/components/Navigation/ProfileMenu";
 import { HamburgerMenu } from "@/components/Navigation/HamburgerMenu";
 import { NotificationBell } from "@/components/Navigation/NotificationBell";
+import { NewBookButton } from "@/components/Navigation/NewBookButton";
 import { SearchBar } from "@/components/Search/SearchBar";
 import { MobileSearchSheet } from "@/components/Search/MobileSearchSheet";
 import { isPublicPath } from "@/lib/publicRoutes";
@@ -232,6 +233,7 @@ export function TopNav() {
 
         <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-4">
           {showNavbarSearch && <div className={onStoryPage ? "sm:hidden" : undefined}><MobileSearchSheet /></div>}
+          <div className={showTimer ? "hidden sm:block" : undefined}><NewBookButton /></div>
           <div className={showTimer ? "hidden sm:block" : undefined}><NotificationBell /></div>
           {/* The landing page is light-only, so it has no dark-mode switch. */}
           {!(pathname === "/" && !state.story) && <ThemeSwitch />}

@@ -612,6 +612,9 @@ img.rd-thumb { width: 36px; height: 48px; object-fit: cover; border-radius: 4px;
 .rd-ied-doc { min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px; }
 .rd-ied-doc .sr-editor { flex: 1; min-height: 0; }
 .rd-ied-doc .sr-scroll { max-height: none; }
+/* The sheet layout (DocSheets) re-measures the text on every change; the browser must not "anchor" the scroll to it
+   in between, which made the view jump to the content above for a moment. */
+.rd-ied-doc .sr-scroll { overflow-anchor: none; }
 /* The document is laid out as the flip book's pages, like Google Docs / Word: separate white sheets in the page's own
    proportions with a grey gap between them, a header and a footer on each (drawn by DocSheets in PageEditor.tsx,
    which also moves any block that would cross a sheet's edge to the top of the next sheet). What you see is what
@@ -627,6 +630,21 @@ img.rd-thumb { width: 36px; height: 48px; object-fit: cover; border-radius: 4px;
 }
 .rd-ied-doc .sr-page > .sr-page-head, .rd-ied-doc .sr-page > .sr-page-foot { display: none !important; }
 .rd-ied-doc .sr-surface { min-height: var(--pe-room, 0px); padding: 0 !important; cursor: text; }
+/* Nothing shows in the gap between two sheets, not even the background of pasted content that runs on to the next
+   sheet: the writing area is masked to the sheets. One mask tile = one sheet + one gap, starting where the writing
+   area starts on the first sheet (--pe-surface-top, measured by DocSheets in PageEditor.tsx); it repeats down the
+   document and also beyond its sides. */
+.rd-ied-doc .sr-surface {
+    --pe-cut: calc(var(--pe-sheet-h, 1123px) - var(--pe-surface-top, 72px));
+    --pe-resume: calc(var(--pe-sheet-h, 1123px) + var(--pe-gap, 24px) - var(--pe-surface-top, 72px));
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 var(--pe-cut), transparent var(--pe-cut), transparent var(--pe-resume), #000 var(--pe-resume));
+    mask-image: linear-gradient(to bottom, #000 0, #000 var(--pe-cut), transparent var(--pe-cut), transparent var(--pe-resume), #000 var(--pe-resume));
+    -webkit-mask-size: 100% calc(var(--pe-sheet-h, 1123px) + var(--pe-gap, 24px));
+    mask-size: 100% calc(var(--pe-sheet-h, 1123px) + var(--pe-gap, 24px));
+    -webkit-mask-repeat: repeat;
+    mask-repeat: repeat;
+    mask-clip: no-clip;
+}
 .pe-sheets { position: absolute; inset: 0; z-index: -1; }
 .pe-sheet { position: absolute; left: 0; right: 0; background: #ffffff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.12), 0 4px 18px rgb(0 0 0 / 0.14); }
 .pe-hf {

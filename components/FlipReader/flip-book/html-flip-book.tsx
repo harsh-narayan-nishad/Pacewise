@@ -126,6 +126,10 @@ const HANDLERS = {
 /** Pages can read the size (px) the book gives them, e.g. to render a canvas at the right resolution. */
 const FlipPageSizeContext = React.createContext<{ W: number; H: number }>({ W: 360, H: 480 });
 export const useFlipPageSize = () => useContext(FlipPageSizeContext);
+/** Gives pages drawn outside the book (e.g. a cover put into the downloaded PDF) the page size they lay out for. */
+export function FlipPageSizeProvider({ value, children }: { value: { W: number; H: number }; children: React.ReactNode }) {
+    return <FlipPageSizeContext.Provider value={value}>{children}</FlipPageSizeContext.Provider>;
+}
 
 const PEEK = 9; // degrees a page lifts when hovering a corner
 const HOLD_DELAY = 420; // ms a still press must last to count as a hold

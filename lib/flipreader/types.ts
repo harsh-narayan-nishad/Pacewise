@@ -1,3 +1,4 @@
+import type { PageSettings } from '@/lib/editor/model/RichDocument';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 
 /** A piece of text content before it is split into pages. */
@@ -37,6 +38,16 @@ export interface ImageSource {
     height: number;
     /** a page made from a code / text file: its own lines, so it can be edited in the preview and drawn again */
     code?: { name: string; text: string; firstLine: number };
+    /** a page made from a rich-text document: its HTML and page settings, so it can be edited in the preview and drawn again */
+    doc?: PageDoc;
+}
+
+/** The document content of one book page (see lib/flipreader/docToBook.ts). */
+export interface PageDoc {
+    html: string;
+    title: string;
+    /** the editor's page settings (paper, orientation, margins …) the page was made with */
+    page?: PageSettings;
 }
 
 export type Source = PdfSource | ImageSource;

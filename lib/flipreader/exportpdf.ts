@@ -11,10 +11,19 @@ const LONG_SIDE_PT = 842; // an A4 sheet's long side, in PDF points
  */
 export async function exportMergedPdf(
     doc: PagesDoc,
-    onProgress: (done: number, total: number) => void
+    onProgress: (done: number, total: number) => void,
+    /** front and back cover pictures (PNG) to put first and last, when the reader chose to include the covers */
+    covers?: { front: Blob; back: Blob }
 ): Promise<Blob> {
     const { PDFDocument, degrees } = await import('pdf-lib');
     const out = await PDFDocument.create();
+    const addPicturePage = async (png: Blob) => {
+        const image = await out.embedPng(new Uint8Array(await png.arrayBuffer()));
+        const k = LONG_SIDE_PT / Math.max(image.width, image.height);
+        const page = out.addPage([image.width * k, image.height * k]);
+        page.drawImage(image, { x: 0, y: 0, width: image.width * k, height: image.height * k });
+    };
+    if (covers) await addPicturePage(covers.front);
     const opened = new Map<string, Awaited<ReturnType<typeof PDFDocument.load>>>();
     const total = doc.items.length;
 
@@ -49,6 +58,7 @@ export async function exportMergedPdf(
         if (i % 4 === 3) await new Promise((r) => setTimeout(r)); // let the progress bar paint
     }
 
+    if (covers) await addPicturePage(covers.back);
     out.setTitle(doc.title);
     out.setProducer('Flip reader');
     const bytes = await out.save();

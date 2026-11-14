@@ -46,6 +46,8 @@ const P: Record<string, string> = {
   print: "M7 9V4h10v5M7 17H5v-6h14v6h-2M7 14h10v6H7z",
   page: "M6 3h9l4 4v14H6zM15 3v4h4",
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  book: "M4 5a2 2 0 0 1 2-2h5v17H6a2 2 0 0 0-2 2zM20 5a2 2 0 0 0-2-2h-5v17h5a2 2 0 0 1 2 2zM4 22V5M20 22V5",
+  format: "m4 20 11-11M14 3l1.2 2.3L17.5 6.5l-2.3 1.2L14 10l-1.2-2.3L10.5 6.5l2.3-1.2zM19.5 12l.7 1.3 1.3.7-1.3.7-.7 1.3-.7-1.3-1.3-.7 1.3-.7z",
 };
 
 export type IconName = keyof typeof P;

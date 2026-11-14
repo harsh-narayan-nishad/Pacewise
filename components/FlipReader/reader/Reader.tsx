@@ -3,13 +3,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { MediconnectSpinner } from '@/components/ui/loaders/MediconnectSpinner';
-import { ChevronsLeft, ChevronsRight, EyeOff, FolderOpen, LayoutGrid, Maximize2, Minimize2, Plus, Search, X } from 'lucide-react';
+import { ChevronsLeft, ChevronsRight, EyeOff, FileText, FolderOpen, LayoutGrid, Maximize2, Minimize2, Plus, Search, Shapes, X } from 'lucide-react';
 
 import HTMLFlipBook, { FlipBookHandle, HoldData, IFlipEvent, LayoutMode, TapData } from '@/components/FlipReader/flip-book';
 import { CoverDesign, defaultDesign, loadDesign, saveDesign } from '@/lib/flipreader/cover';
 import { HoldFlipper, HoldHud, SkipHud, TapSkipper } from '@/lib/flipreader/gestures';
 import { downloadBlob, exportMergedPdf } from '@/lib/flipreader/exportpdf';
 import { takePendingFiles } from '@/lib/flipreader/handoff';
+import { loadSavedBook, saveBook } from '@/lib/flipreader/bookStore';
+import { sessionManager } from '@/lib/session/composition';
 import { ACCEPT, getPageWords, loadFiles, loadPagesFromFiles } from '@/lib/flipreader/loaders';
 import { duplicateItem, imageItem, insertAt, moveItem, newId, removeAt, withItems } from '@/lib/flipreader/pages';
 import { codeTextToPages } from '@/lib/flipreader/codePages';
@@ -19,6 +21,7 @@ import type { BookDoc, ImageEdit, ImageItem, ImageSource, Overlay, PageItem, Sou
 import { CoverEditor } from './CoverEditor';
 import LiquidGlass from '@/components/FlipReader/ui/LiquidGlass';
 import { BlankPage, CoverBack, CoverFront } from './covers';
+import { coverPictures } from './coverPictures';
 import { ImageEditor } from './ImageEditor';
 import { PageEditor } from './PageEditor';
 import { Island, ShowBar, ThemeChoice } from './Island';
@@ -64,6 +67,8 @@ export default function Reader() {
     const docRef = useRef<BookDoc | null>(null);
 
     const [doc, setDoc] = useState<BookDoc | null>(null);
+    /** the files the open book was made from (a text / EPUB book is saved as these) */
+    const openedFilesRef = useRef<File[]>([]);
     const [design, setDesign] = useState<CoverDesign>(() => defaultDesign());
     const [editing, setEditing] = useState(false);
     const [busy, setBusy] = useState<{ msg: string; p?: number } | null>(null);
@@ -363,6 +368,7 @@ export default function Reader() {
             setBusy({ msg: 'Opening…' });
             try {
                 const { doc: loaded, warnings } = await loadFiles(files, (msg, p) => setBusy({ msg, p }));
+                openedFilesRef.current = files; // a text / EPUB book is saved as its files (see the saving below)
                 const old = docRef.current;
                 docRef.current = loaded;
                 historyRef.current = [];
@@ -390,10 +396,64 @@ export default function Reader() {
         if (startedRef.current) return; // once (development runs effects twice; the files are already taken)
         startedRef.current = true;
         const files = takePendingFiles();
-        if (files.length) void openFiles(files);
-        else router.replace('/'); // nothing to open: the flip book has no start page of its own, Pacewise's home is it
+        if (files.length) {
+            void openFiles(files);
+            return;
+        }
+        // nothing new to open (e.g. the page was refreshed): the book saved in this browser opens again, as it was
+        void (async () => {
+            setBusy({ msg: 'Opening…' });
+            try {
+                const saved = await loadSavedBook(Date.now());
+                if (saved && 'files' in saved) {
+                    setBusy(null);
+                    await openFiles(saved.files);
+                    return;
+                }
+                if (saved && 'doc' in saved) {
+                    const loaded = saved.doc;
+                    docRef.current = loaded;
+                    historyRef.current = [];
+                    setUndoCount(0);
+                    setCurrent(0);
+                    setVisible([0]);
+                    setSel(0);
+                    setDesign(loadDesign(loaded.key, loaded.title) ?? defaultDesign(loaded.title));
+                    setDoc(loaded);
+                    // the page editor that was open before the refresh opens again (in its document editor if it was)
+                    try {
+                        const open = JSON.parse(localStorage.getItem(`reader.editing.${sessionManager.activeUserId()}`) || 'null') as { itemId?: string; doc?: boolean } | null;
+                        const at = open?.itemId ? loaded.items.findIndex((x) => x.id === open.itemId) : -1;
+                        if (at >= 0) {
+                            setSel(at);
+                            setAnnotIds([loaded.items[at].id]);
+                            annotStart.current = { items: loaded.items, history: 0, sel: at };
+                            setResumeDoc(!!open?.doc);
+                            setAnnotating(true);
+                        }
+                    } catch {
+                        /* nothing to reopen */
+                    }
+                    return;
+                }
+            } catch {
+                /* the saved book could not be read: as before, back to the home page */
+            } finally {
+                setBusy(null);
+            }
+            router.replace('/'); // nothing to open: the flip book has no start page of its own, Pacewise's home is it
+        })();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    // The open book is kept in this browser after every change, so a refresh reopens it (lib/flipreader/bookStore.ts).
+    useEffect(() => {
+        if (!doc) return undefined;
+        const t = setTimeout(() => {
+            void saveBook(doc, openedFilesRef.current).catch(() => undefined);
+        }, 600);
+        return () => clearTimeout(t);
+    }, [doc]);
 
     // No book (the files could not be opened): back to Pacewise's home page, after the error has been read.
     useEffect(() => {
@@ -402,16 +462,43 @@ export default function Reader() {
         return () => clearTimeout(t);
     }, [doc, busy, error, router]);
 
+    /**
+     * Files chosen with the folder button (or dropped on the book). When a book with pages is open they are added
+     * after its last page, so nothing that is already in the book is lost; otherwise they open as a new book.
+     */
+    const addOrOpen = async (files: File[]) => {
+        if (files.length === 0) return;
+        const cur = docRef.current;
+        if (!cur || cur.kind !== 'pages' || cur.items.length === 0) {
+            await openFiles(files);
+            return;
+        }
+        setError(null);
+        setNotice(null);
+        setBusy({ msg: 'Adding pages…' });
+        try {
+            const { items: add, sources, warnings } = await loadPagesFromFiles(files, (msg, p) => setBusy({ msg, p }));
+            if (warnings.length) setNotice(`Skipped: ${warnings.join(' ')}`);
+            if (add.length === 0) return;
+            const at = cur.items.length; // continues from the next page
+            editPages((items) => insertAt(items, items.length, add), sources, at); // and the book turns to the first new page
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'Could not add these files.');
+        } finally {
+            setBusy(null);
+        }
+    };
+
     const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(e.target.files ?? []);
         e.target.value = ''; // allow choosing the same file again
-        void openFiles(files);
+        void addOrOpen(files);
     };
 
     const onDrop = (e: React.DragEvent) => {
         e.preventDefault();
         setDragOver(false);
-        void openFiles(Array.from(e.dataTransfer.files ?? []));
+        void addOrOpen(Array.from(e.dataTransfer.files ?? []));
     };
 
     const pickFile = () => fileRef.current?.click();
@@ -533,6 +620,48 @@ export default function Reader() {
             index < sel ? sel + added.length : sel
         );
     };
+    /** a document page edited in the page preview: replaced by its new picture(s), a longer text adds pages after it */
+    const pageSaveDoc = (index: number, srcs: ImageSource[]) => {
+        const it = docRef.current?.kind === 'pages' ? docRef.current.items[index] : undefined;
+        if (!it || srcs.length === 0) return;
+        const id = it.id;
+        const [first, ...rest] = srcs;
+        const added = rest.map((src) => imageItem(src));
+        editPages(
+            (items) => {
+                const at = items.findIndex((x) => x.id === id);
+                if (at < 0) return items;
+                const next = items.slice();
+                next.splice(at, 1, { ...imageItem(first), id, overlays: it.overlays, hidden: it.hidden }, ...added);
+                return next;
+            },
+            srcs,
+            index < sel ? sel + added.length : sel
+        );
+    };
+    /** after a refresh: the page editor reopens in its document editor (it was open there) */
+    const [resumeDoc, setResumeDoc] = useState(false);
+    useEffect(() => {
+        if (!annotating) setResumeDoc(false);
+    }, [annotating]);
+    /** Which editor "+" opens: the canvas page editor, or straight into its document editor. Remembered. */
+    const [addMode, setAddMode] = useState<'canvas' | 'doc'>(() => {
+        try {
+            return typeof window !== 'undefined' && localStorage.getItem('reader.addMode') === 'doc' ? 'doc' : 'canvas';
+        } catch {
+            return 'canvas';
+        }
+    });
+    const toggleAddMode = () =>
+        setAddMode((m) => {
+            const next = m === 'doc' ? 'canvas' : 'doc';
+            try {
+                localStorage.setItem('reader.addMode', next);
+            } catch {
+                /* storage blocked: the choice lasts for this visit */
+            }
+            return next;
+        });
     /** Add to page (the pages strip's button, or the + at the bottom right): the page editor on the selected page */
     const openAnnotate = () => {
         const it = pagesDoc?.items[sel];
@@ -744,12 +873,25 @@ export default function Reader() {
         }
     };
 
+    /** Download: when the book has covers, first ask whether they go into the PDF too */
+    const [coverAsk, setCoverAsk] = useState(false);
     const pageExport = async () => {
+        const cur = docRef.current;
+        if (!cur || cur.kind !== 'pages') return;
+        if (covers) {
+            setCoverAsk(true);
+            return;
+        }
+        await exportBook(false);
+    };
+    const exportBook = async (withCovers: boolean) => {
+        setCoverAsk(false);
         const cur = docRef.current;
         if (!cur || cur.kind !== 'pages') return;
         setExporting({ done: 0, total: cur.items.length });
         try {
-            const blob = await exportMergedPdf(cur, (done, total) => setExporting({ done, total }));
+            const coverPics = withCovers ? await coverPictures(design, cur.ratio || 1.414) : undefined;
+            const blob = await exportMergedPdf(cur, (done, total) => setExporting({ done, total }), coverPics);
             downloadBlob(blob, `${cur.title}.pdf`);
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Could not build the PDF.');
@@ -1244,8 +1386,19 @@ export default function Reader() {
                         <span className="rd-corner-lg" aria-hidden="true">
                             <LiquidGlass width="100%" height="100%" radius={26} blur={4} />
                         </span>
-                        <button type="button" className="rd-corner-in" onClick={openAnnotate} disabled={!pagesDoc || pagesDoc.items.length === 0} aria-label="Add to page" title="Place pictures and text on this page">
+                        <button type="button" className="rd-corner-in" onClick={openAnnotate} disabled={!pagesDoc || pagesDoc.items.length === 0} aria-label="Add to page" title={addMode === 'doc' ? 'Write on this page (document editor)' : 'Place pictures and text on this page'}>
                             <Plus size={20} strokeWidth={1.75} aria-hidden="true" />
+                        </button>
+                        <span className="rd-corner-sep" aria-hidden="true" />
+                        {/* which editor + opens (remembered): the canvas editor or the document editor */}
+                        <button
+                            type="button"
+                            className="rd-corner-in"
+                            onClick={toggleAddMode}
+                            aria-label={addMode === 'doc' ? '+ opens the document editor. Switch to the canvas editor' : '+ opens the canvas editor. Switch to the document editor'}
+                            title={addMode === 'doc' ? '+ opens: Document editor (click for Canvas)' : '+ opens: Canvas editor (click for Document)'}
+                        >
+                            {addMode === 'doc' ? <FileText size={20} strokeWidth={1.75} aria-hidden="true" /> : <Shapes size={20} strokeWidth={1.75} aria-hidden="true" />}
                         </button>
                         <span className="rd-corner-sep" aria-hidden="true" />
                         <button
@@ -1295,6 +1448,7 @@ export default function Reader() {
                     onDelete={pageDelete}
                     onDeleteMany={pageDeleteMany}
                     onSaveCode={(i, text) => void pageSaveCode(i, text)}
+                    onSaveDoc={pageSaveDoc}
                     onUndo={undoPages}
                     canUndo={undoCount > 0}
                     onExport={() => void pageExport()}
@@ -1315,11 +1469,37 @@ export default function Reader() {
             {annotating && pagesDoc?.items[sel] && (
                 // one editor for the whole session: moving to another page (or deleting one) changes its page, the
                 // editor and its panels stay as they are (no reload)
-                <PageEditor key="page-editor" item={pagesDoc.items[sel]} onApply={pageAnnotateApply} onCancel={pageAnnotateCancel} pageNo={sel + 1} pageCount={pagesDoc.items.length} onGo={pageAnnotateGo} onDeletePage={pageAnnotateDelete} onInsertPage={pageAnnotateInsert} onInsertPages={pageAnnotateInsertPages} onHidePage={pageAnnotateHide} windowPages={pagesDoc.items.map((item, index) => ({ item, index })).filter((w) => annotIds.includes(w.item.id))} onWindowOp={pageWindowOp} bookRatio={pagesDoc.ratio} onReplacePage={pageAnnotateReplace} />
+                <PageEditor key="page-editor" item={pagesDoc.items[sel]} onApply={pageAnnotateApply} onCancel={pageAnnotateCancel} pageNo={sel + 1} pageCount={pagesDoc.items.length} onGo={pageAnnotateGo} onDeletePage={pageAnnotateDelete} onInsertPage={pageAnnotateInsert} onInsertPages={pageAnnotateInsertPages} onHidePage={pageAnnotateHide} windowPages={pagesDoc.items.map((item, index) => ({ item, index })).filter((w) => annotIds.includes(w.item.id))} onWindowOp={pageWindowOp} bookRatio={pagesDoc.ratio} onReplacePage={pageAnnotateReplace} startInDoc={addMode === 'doc' || resumeDoc} />
             )}
 
             {editing && doc && (
                 <CoverEditor design={design} onChange={patchDesign} onReset={resetDesign} onClose={() => setEditing(false)} />
+            )}
+
+            {coverAsk && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Include the covers?"
+                    onPointerDown={(e) => e.target === e.currentTarget && setCoverAsk(false)}
+                    style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'grid', placeItems: 'center', background: 'rgba(0, 0, 0, 0.45)' }}
+                >
+                    <div style={{ width: 'min(92vw, 380px)', padding: 24, borderRadius: 20, background: '#1c1d20', color: '#f2f2f4', boxShadow: '0 12px 40px rgba(0, 0, 0, 0.45)' }}>
+                        <p style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 600 }}>Include the covers?</p>
+                        <p style={{ margin: '0 0 20px', fontSize: 14, opacity: 0.7 }}>Put the front cover first and the back cover last in the downloaded PDF.</p>
+                        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                            <button type="button" className="rd-btn rd-wide" onClick={() => setCoverAsk(false)}>
+                                Cancel
+                            </button>
+                            <button type="button" className="rd-btn rd-wide" onClick={() => void exportBook(false)}>
+                                Without covers
+                            </button>
+                            <button type="button" className="rd-btn rd-wide rd-accent" autoFocus onClick={() => void exportBook(true)}>
+                                Include covers
+                            </button>
+                        </div>
+                    </div>
+                </div>
             )}
 
             <div className="rd-comfort" aria-hidden="true" style={{ backgroundColor: comfortActive ? warm : 'rgba(255, 255, 255, 0)' }} />

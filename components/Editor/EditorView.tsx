@@ -27,6 +27,13 @@ export interface EditorViewProps {
   draftSlot: string;
   onChange(doc: RichDocument): void;
   placeholder?: string;
+  /**
+   * When given, a "Book" button in the top bar sends the document to the flip book (like Apply in the flip book's
+   * own document mode). Receives the laid-out page element and the page shape to cut it into.
+   */
+  onSendToBook?: (pageEl: HTMLElement, opts: { title: string; aspect: number; background?: string; page?: PageSettings }) => Promise<void>;
+  /** Only the page to write on: no top bar, ribbon or status bar (keyboard shortcuts still work). */
+  bare?: boolean;
 }
 
 const EMPTY_FMT: FormatState = { bold: false, italic: false, underline: false, strike: false, sub: false, sup: false, ul: false, ol: false, checklist: false, block: "p", align: "left", fontFamily: "", fontSize: "", color: "", inTable: false, inCode: false, image: false };
@@ -55,7 +62,7 @@ function download(name: string, mime: string, data: string | Uint8Array): void {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-export function EditorView({ store, prefsRepo, initial, draftSlot, onChange, placeholder }: EditorViewProps): React.ReactElement {
+export function EditorView({ store, prefsRepo, initial, draftSlot, onChange, placeholder, onSendToBook, bare }: EditorViewProps): React.ReactElement {
   const rootRef = React.useRef<HTMLDivElement>(null);
   const hostRef = React.useRef<HTMLDivElement>(null);
   const surfaceEl = React.useRef<HTMLDivElement>(null);
@@ -224,6 +231,38 @@ export function EditorView({ store, prefsRepo, initial, draftSlot, onChange, pla
     scheduleSync();
   };
 
+  /** "Format all code": every code block (or only those inside the selection) in one click, one undo step. */
+  const formatAllCode = () => {
+    const s = surfaceRef.current;
+    if (!s || readOnly) return;
+    const { formatted, total } = s.formatCodeBlocks();
+    if (total === 0) notify("No code blocks to format.");
+    else if (formatted === 0) notify(total === 1 ? "The code block is already formatted." : `All ${total} code blocks are already formatted.`);
+    else notify(`Formatted ${formatted} of ${total} code block${total === 1 ? "" : "s"}.`);
+    refreshFmt();
+    scheduleSync();
+  };
+
+  /** "Book": puts the whole document into the flip book as pages (same rendering as the flip book's Apply). */
+  const [sendingToBook, setSendingToBook] = React.useState(false);
+  const sendToBook = async () => {
+    const pageEl = rootRef.current?.querySelector<HTMLElement>(".sr-page");
+    if (!onSendToBook || !pageEl || sendingToBook) return;
+    // take in the last keystrokes before the document is drawn
+    if (changeTimer.current) { clearTimeout(changeTimer.current); changeTimer.current = null; syncFromSurface(); }
+    const d = docRef.current;
+    const { width, height } = pageDimensionsMm(d.page);
+    setSendingToBook(true);
+    try {
+      if (fsRef.current?.isActive) await fsRef.current.exit();
+      await onSendToBook(pageEl, { title: d.meta.title, aspect: height / width, background: d.page.background, page: d.page });
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "The document could not be put into the book.");
+    } finally {
+      setSendingToBook(false);
+    }
+  };
+
   async function toggleFullscreen(): Promise<void> {
     const c = fsRef.current;
     if (!c) return;
@@ -374,7 +413,7 @@ export function EditorView({ store, prefsRepo, initial, draftSlot, onChange, pla
   const recent = prefs.recentColors;
 
   return (
-    <div ref={rootRef} className="sr-editor" data-paper={prefs.paper === "auto" ? undefined : prefs.paper} data-mode={prefs.mode} data-ribbon-open={ribbonOpen}
+    <div ref={rootRef} className="sr-editor" data-bare={bare ? "true" : undefined} data-paper={prefs.paper === "auto" ? undefined : prefs.paper} data-mode={prefs.mode} data-ribbon-open={ribbonOpen}
       onKeyDown={(e) => { if (e.key === "Escape" && fullscreen) { e.stopPropagation(); void toggleFullscreen(); } }}>
       <div className="sr-topbar">
         <input className="sr-title-input" value={doc.meta.title} aria-label="Document title" onChange={(e) => setMeta({ title: e.target.value })} onFocus={(e) => e.currentTarget.select()} />
@@ -383,6 +422,8 @@ export function EditorView({ store, prefsRepo, initial, draftSlot, onChange, pla
         </span>
         <Btn icon="undo" label="Undo" disabled={!canUndo} onClick={() => run("undo")} />
         <Btn icon="redo" label="Redo" disabled={!canRedo} onClick={() => run("redo")} />
+        <Btn icon="format" label="Format all code blocks (or only the selected ones)" disabled={readOnly} onClick={formatAllCode} />
+        {onSendToBook && <Btn icon="book" label={sendingToBook ? "Making the book…" : "Open as a book (flip book)"} disabled={sendingToBook} onClick={() => void sendToBook()} text={sendingToBook ? " Making…" : " Book"} />}
         <span className="sr-pop-anchor">
           <Btn icon="folder" label="Documents" on={menu === "docs"} onClick={() => setMenu(menu === "docs" ? null : "docs")} />
           {menu === "docs" && (

@@ -155,3 +155,9 @@
 @media (max-width: 640px) { .sr-outline { display: none; } .sr-sel { max-width: 110px; } }
 @media print { .sr-topbar, .sr-tabs, .sr-ribbon-panel, .sr-statusbar, .sr-context, .sr-find, .sr-outline { display: none !important; } }
 .sr-code-format { font-weight: 600; padding-inline: .6rem; background: rgba(99,140,255,.22); border-radius: 6px; white-space: nowrap; }
+
+/* Bare editor (a book page edited inside the page preview): just the page, no top bar, ribbon or status bar. */
+.sr-editor[data-bare] { height: 100%; border: 0; border-radius: 0; }
+.sr-editor[data-bare] .sr-topbar, .sr-editor[data-bare] .sr-tabs, .sr-editor[data-bare] .sr-ribbon-panel,
+.sr-editor[data-bare] .sr-context, .sr-editor[data-bare] .sr-statusbar, .sr-editor[data-bare] .sr-outline { display: none !important; }
+.sr-editor[data-bare] .sr-scroll { max-height: none; min-height: 0; flex: 1; }

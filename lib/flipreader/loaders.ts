@@ -2,6 +2,7 @@ import { fileToImageSource, isImageFile } from './imageops';
 import { docRatio, imageItem, newId, pdfItems } from './pages';
 import { paginate } from './paginate';
 import { codeFileToPages, isCodeFile } from './codePages';
+import { takePageDoc } from './handoff';
 import type { Block, BookDoc, PageItem, PagesDoc, PdfSource, Source } from './types';
 
 export type ProgressFn = (message: string, fraction?: number) => void;
@@ -101,6 +102,8 @@ export async function loadPagesFromFiles(files: File[], onProgress: ProgressFn):
                 items.push(...pdfItems(src));
             } else if (isImageFile(file)) {
                 const src = await fileToImageSource(file);
+                const doc = takePageDoc(file); // a page made from a document stays editable as a document
+                if (doc) src.doc = doc;
                 sources.push(src);
                 items.push(imageItem(src));
             } else if (isCodeFile(file)) {

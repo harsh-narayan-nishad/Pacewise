@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import LiquidGlass from '@/components/FlipReader/ui/LiquidGlass';
 import { ACCEPT_PAGES } from '@/lib/flipreader/loaders';
 import { drawThumb } from '@/lib/flipreader/thumbs';
-import type { PageItem, PagesDoc } from '@/lib/flipreader/types';
+import type { ImageSource, PageItem, PagesDoc } from '@/lib/flipreader/types';
 import { PagePreview } from './PagePreview';
 
 export type InsertMode = 'before' | 'after' | 'end';
@@ -32,6 +32,8 @@ interface Props {
     onDeleteMany?: (indices: number[]) => void;
     /** a code / text page edited in the preview: drawn again with this text */
     onSaveCode?: (index: number, text: string) => void;
+    /** a page edited as a document in the preview: replaced by these pages */
+    onSaveDoc?: (index: number, srcs: ImageSource[]) => void;
     onUndo: () => void;
     canUndo: boolean;
     onExport: () => void;
@@ -357,6 +359,10 @@ export function PagesTray(p: Props) {
                     start={Math.max(0, previewItems.findIndex((x) => x.id === item?.id))}
                     pageNo={(x) => p.doc.items.findIndex((y) => y.id === x.id) + 1}
                     onClose={() => setPreviewIds(null)}
+                    onSaveDoc={(x, srcs) => {
+                        const i = p.doc.items.findIndex((y) => y.id === x.id);
+                        if (i >= 0) p.onSaveDoc?.(i, srcs);
+                    }}
                     onSaveCode={(x, text) => {
                         const i = p.doc.items.findIndex((y) => y.id === x.id);
                         if (i >= 0) p.onSaveCode?.(i, text);

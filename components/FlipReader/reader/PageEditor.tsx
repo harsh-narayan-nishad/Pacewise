@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import {
     AlignCenter,
     AlignHorizontalJustifyCenter,
@@ -65,7 +65,8 @@ import { NotificationBell } from '@/components/Navigation/NotificationBell';
 import { ProfileMenu } from '@/components/Navigation/ProfileMenu';
 import { HamburgerMenu } from '@/components/Navigation/HamburgerMenu';
 import MagicBento, { DEFAULT_ITEMS as DEFAULT_BENTO_ITEMS } from '@/components/ui/MagicBento';
-import { StoryTextEditor, clearEditorDraft } from '@/components/Editor/StoryTextEditor';
+import { StoryTextEditor, clearEditorDraft, loadEditorDraft } from '@/components/Editor/StoryTextEditor';
+import { sessionManager } from '@/lib/session/composition';
 import { RichDocument, defaultMeta } from '@/lib/editor/model/RichDocument';
 import { pageToDocHtml } from '@/lib/flipreader/pageToDoc';
 import { elementToPageImages } from '@/lib/flipreader/domToImage';
@@ -251,7 +252,7 @@ const labelOf = (o: Overlay) => (o.type === 'text' ? o.text.replace(/\s+/g, ' ')
  * in the middle, a library of pictures, elements, text styles and backgrounds on the right. Drag from the library onto
  * the page, or tap an item to add it; drag to move, corner handles to resize, the round handle to turn.
  */
-export function PageEditor({ item, onApply, onCancel, pageNo, pageCount, onGo, onDeletePage, onInsertPage, onInsertPages, onHidePage, windowPages, onWindowOp, bookRatio, onReplacePage }: { item: PageItem; onApply: (overlays: Overlay[], extraPages?: ImageSource[]) => void; onCancel: () => void; pageNo?: number; pageCount?: number; onGo?: (overlays: Overlay[], delta: number, extraPages?: ImageSource[]) => void; onDeletePage?: () => void; onInsertPage?: (overlays: Overlay[], extraPages: ImageSource[], blank?: ImageSource) => void; onInsertPages?: (overlays: Overlay[], extraPages: ImageSource[], srcs: ImageSource[]) => void; onHidePage?: (overlays: Overlay[], hidden: boolean) => void; windowPages?: { item: PageItem; index: number }[]; onWindowOp?: (op: 'hide' | 'show' | 'lock' | 'unlock' | 'duplicate' | 'delete' | 'blank', index: number, blank?: ImageSource) => void; bookRatio?: number; onReplacePage?: (src: ImageSource) => void }) {
+export function PageEditor({ item, onApply, onCancel, pageNo, pageCount, onGo, onDeletePage, onInsertPage, onInsertPages, onHidePage, windowPages, onWindowOp, bookRatio, onReplacePage, startInDoc }: { item: PageItem; onApply: (overlays: Overlay[], extraPages?: ImageSource[]) => void; onCancel: () => void; pageNo?: number; pageCount?: number; onGo?: (overlays: Overlay[], delta: number, extraPages?: ImageSource[]) => void; onDeletePage?: () => void; onInsertPage?: (overlays: Overlay[], extraPages: ImageSource[], blank?: ImageSource) => void; onInsertPages?: (overlays: Overlay[], extraPages: ImageSource[], srcs: ImageSource[]) => void; onHidePage?: (overlays: Overlay[], hidden: boolean) => void; windowPages?: { item: PageItem; index: number }[]; onWindowOp?: (op: 'hide' | 'show' | 'lock' | 'unlock' | 'duplicate' | 'delete' | 'blank', index: number, blank?: ImageSource) => void; bookRatio?: number; onReplacePage?: (src: ImageSource) => void; /** open straight in the document editor ("+" set to Document) */ startInDoc?: boolean }) {
     const [overlays, setOverlays] = useState<Overlay[]>(item.overlays);
     const ref = useRef<Overlay[]>(item.overlays);
     const past = useRef<Overlay[][]>([]);
@@ -292,12 +293,46 @@ export function PageEditor({ item, onApply, onCancel, pageNo, pageCount, onGo, o
     /** the document is being put on the page(s): Mediconnect's loader runs in the button that started it */
     const [baking, setBaking] = useState<null | 'apply' | 'back' | 'prev' | 'next' | 'add' | 'dup'>(null);
     const docSlot = `flipbook-page-${item.id}`;
+    // Moving to another page starts its document afresh. Only on a real change of page: not when the editor opens
+    // (everything is fresh already) and not when React runs the effect a second time in development, which used to
+    // switch a document editor that had just opened (with saved content) back to the canvas.
+    const docResetFor = useRef(item.id);
     useEffect(() => {
+        if (docResetFor.current === item.id) return;
+        docResetFor.current = item.id;
         setDocMode(false);
         setDocInit(null);
         docLatest.current = null;
         docLayerId.current = null;
         docExtra.current = [];
+    }, [item.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Which page is open in this editor (and whether in its document editor) is remembered, so a refresh reopens it.
+    // Forgotten when the editor closes (Apply, Cancel, or leaving it).
+    useEffect(() => {
+        const k = `reader.editing.${sessionManager.activeUserId()}`;
+        try {
+            localStorage.setItem(k, JSON.stringify({ itemId: item.id, doc: docMode }));
+        } catch {
+            /* storage blocked: the editor simply does not reopen after a refresh */
+        }
+    }, [item.id, docMode]);
+    useEffect(
+        () => () => {
+            try {
+                localStorage.removeItem(`reader.editing.${sessionManager.activeUserId()}`);
+            } catch {
+                /* nothing to forget */
+            }
+        },
+        []
+    );
+    // "+" set to Document: every page shown in this editor opens straight in its document editor, also the pages it
+    // moves to (↑ / ↓, a new or duplicated page), not only the first one (once per page; development runs effects twice)
+    const startedInDoc = useRef<string | null>(null);
+    useEffect(() => {
+        if (!startInDoc || startedInDoc.current === item.id) return;
+        startedInDoc.current = item.id;
+        void openDoc();
     }, [item.id]); // eslint-disable-line react-hooks/exhaustive-deps
     const [guides, setGuides] = useState<{ axis: 'v' | 'h'; pos: number }[]>([]);
     /** the delete button of the page being edited: Mediconnect's loader runs in it until the editor is on another page */
@@ -1307,7 +1342,9 @@ export function PageEditor({ item, onApply, onCancel, pageNo, pageCount, onGo, o
         setBusy(true);
         setMessage(null);
         try {
-            let doc = docLatest.current;
+            // what was being written on this page (autosaved as you type) comes back, e.g. after a refresh;
+            // it is deleted once the page is applied
+            let doc = docLatest.current ?? loadEditorDraft(docSlot);
             if (!doc) {
                 // a page with no text (a picture or a scanned page) simply opens as an empty document
                 const html = await pageToDocHtml(item);
@@ -2674,8 +2711,12 @@ function DocSheets({ wrap, aspect, hf, onHf }: { wrap: React.RefObject<HTMLDivEl
         const surface = pageEl?.querySelector<HTMLElement>('.sr-surface');
         if (!pageEl || !surface) return undefined;
         let raf = 0;
-        const layout = () => {
+        const layout = (sync = false) => {
             raf = 0;
+            // The blocks are measured with the page breaks taken out for a moment; the scroll position is held so the
+            // view never jumps (to the content above) while they are out.
+            const scroller = pageEl.closest<HTMLElement>('.sr-scroll');
+            const keepTop = scroller ? scroller.scrollTop : 0;
             const st = styleRef.current;
             if (!st) return;
             const P = pageEl.offsetWidth * aspect;
@@ -2688,38 +2729,157 @@ function DocSheets({ wrap, aspect, hf, onHf }: { wrap: React.RefObject<HTMLDivEl
             st.textContent = ''; // measure the blocks where they naturally fall
             const box = pageEl.getBoundingClientRect();
             const z = box.height / Math.max(1, pageEl.offsetHeight) || 1; // the editor's zoom
+            // where the writing area really starts inside the page (the sheet mask in flipReader.css lines up with it)
+            pageEl.style.setProperty('--pe-surface-top', `${(surface.getBoundingClientRect().top - box.top) / z}px`);
             const kids = Array.from(surface.children) as HTMLElement[];
             const rules: string[] = [];
             let shift = 0;
             let last = padT;
-            kids.forEach((k, i) => {
-                const r = k.getBoundingClientRect();
-                const t = (r.top - box.top) / z + shift;
-                const b = (r.bottom - box.top) / z + shift;
-                const idx = Math.floor(t / (P + G));
-                const local = t - idx * (P + G);
-                let push = 0;
-                if (local > P - padB) push = (idx + 1) * (P + G) + padT - t; // starts in a bottom margin or a gap
-                else if (local < padT && idx > 0) push = idx * (P + G) + padT - t; // starts in a top margin
-                else if (b > idx * (P + G) + P - padB && b - t <= room) push = (idx + 1) * (P + G) + padT - t; // crosses the bottom
-                if (push > 0.5) {
-                    const prevMB = i > 0 ? parseFloat(getComputedStyle(kids[i - 1]).marginBottom) || 0 : 0;
-                    const ownMT = parseFloat(getComputedStyle(k).marginTop) || 0;
-                    rules.push(`.rd-ied-doc .sr-surface > :nth-child(${i + 1}) { margin-top: ${Math.max(prevMB, ownMT) + push}px !important; }`);
-                    shift += push;
+            /** A wrapper taller than a page (e.g. pasted content that arrives as one <div> of many paragraphs) cannot move
+             *  to the next sheet as a whole, so its own blocks are placed one by one instead. Only plain containers whose
+             *  children are all blocks (no loose text) are opened; everything else is placed whole, as before. */
+            const CONTAINER = /^(DIV|SECTION|ARTICLE|BLOCKQUOTE|UL|OL|DL|MAIN|ASIDE|HEADER|FOOTER|NAV|FIGURE)$/;
+            const openable = (el: HTMLElement): HTMLElement[] | null => {
+                if (!CONTAINER.test(el.tagName) || el.classList.contains('sr-code-widget') || el.isContentEditable === false) return null;
+                if (Array.from(el.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim())) return null;
+                const children = Array.from(el.children) as HTMLElement[];
+                if (!children.length || children.some((c) => getComputedStyle(c).display.startsWith('inline'))) return null;
+                return children;
+            };
+            /** A picture, table, code block … : moved whole to the next sheet when it does not fit. */
+            const isText = (el: HTMLElement) =>
+                !el.matches('.sr-code-widget, table, pre, figure, img, video, canvas, svg, hr, iframe') &&
+                !el.querySelector('img, video, canvas, svg, table, iframe, pre, .sr-code-widget');
+            const geom = (el: HTMLElement) => {
+                const r = el.getBoundingClientRect();
+                return { t: (r.top - box.top) / z + shift, b: (r.bottom - box.top) / z + shift };
+            };
+            /** extra space (from blocks lifted above a moved picture) that the next block in the list must take on */
+            let carry = 0;
+            const rule = (sel: string, el: HTMLElement, prev: HTMLElement | null, add: number) => {
+                const prevMB = prev ? parseFloat(getComputedStyle(prev).marginBottom) || 0 : 0;
+                const ownMT = parseFloat(getComputedStyle(el).marginTop) || 0;
+                rules.push(`${sel} { margin-top: ${Math.max(prevMB, ownMT) + add}px !important; }`);
+            };
+            /** Places a list of sibling blocks (the document's, or the blocks of an opened wrapper). */
+            const placeList = (list: HTMLElement[], selOf: (i: number) => string) => {
+                for (let i = 0; i < list.length; i++) {
+                    const k = list[i];
+                    const sel = selOf(i);
+                    const prev = i > 0 ? list[i - 1] : null;
+                    const extra = carry;
+                    carry = 0;
+                    let { t, b } = geom(k);
+                    t += extra;
+                    b += extra;
+                    const crossesBottom = (() => {
+                        const ix = Math.floor(t / (P + G));
+                        const lt = t - ix * (P + G);
+                        return lt >= padT - 0.5 && lt <= P - padB && b > ix * (P + G) + P - padB;
+                    })();
+                    if (b - t > room || crossesBottom) {
+                        const inner = openable(k);
+                        if (inner) {
+                            if (extra > 0.5) {
+                                rule(sel, k, prev, extra);
+                                shift += extra;
+                            }
+                            placeList(inner, (j) => `${sel} > :nth-child(${j + 1})`);
+                            continue;
+                        }
+                    }
+                    const idx = Math.floor(t / (P + G));
+                    const local = t - idx * (P + G);
+                    const limit = idx * (P + G) + P - padB;
+                    let push = 0;
+                    if (local > P - padB) push = (idx + 1) * (P + G) + padT - t; // starts in a bottom margin or a gap
+                    else if (local < padT && idx > 0) push = idx * (P + G) + padT - t; // starts in a top margin
+                    else if (b > limit && k.tagName === 'P' && isText(k)) {
+                        // Like Google Docs: the lines that fit stay on this sheet, the rest continue on the next one.
+                        // A full-width float placed (by shape-outside) exactly over the sheet's bottom margin, the gap and
+                        // the next sheet's top margin makes the lines skip that band; the paragraph itself is unchanged.
+                        const pcs = getComputedStyle(k);
+                        const contentTop = t + (parseFloat(pcs.borderTopWidth) || 0) + (parseFloat(pcs.paddingTop) || 0);
+                        const at = limit - contentTop; // where, inside the paragraph, this sheet's writing area ends
+                        const band = (idx + 1) * (P + G) + padT - limit; // bottom margin + gap + next top margin
+                        if (at > 0.5) {
+                            if (extra > 0.5) {
+                                rule(sel, k, prev, extra);
+                                shift += extra;
+                            }
+                            rules.push(
+                                `${sel}::before { content: ''; float: left; width: 100%; height: ${at + band}px; shape-outside: inset(${at}px 0 0 0); pointer-events: none; }`
+                            );
+                            shift += band;
+                            last = Math.max(last, b + band);
+                            continue;
+                        }
+                        push = (idx + 1) * (P + G) + padT - t; // starts too low for even one line: the whole paragraph moves
+                    }
+                    else if (b > limit && b - t <= room) {
+                        push = (idx + 1) * (P + G) + padT - t; // crosses the bottom
+                        // A picture / table / code block that has to go to the next sheet: the text after it moves up
+                        // into the space it leaves (shown before it on this sheet), so no blank is left behind.
+                        if (!isText(k)) {
+                            const lifted: number[] = [];
+                            let lift = 0;
+                            for (let j = i + 1; j < list.length; j++) {
+                                const c = list[j];
+                                if (!isText(c)) break;
+                                const g = geom(c);
+                                if (lifted.length === 0) lift = g.t + extra - t; // the first one moves to where the picture was
+                                if (g.b + extra - lift > limit) break;
+                                lifted.push(j);
+                            }
+                            if (lifted.length) {
+                                const top = (idx + 1) * (P + G) + padT; // where the picture goes: the next sheet's top
+                                const lastLifted = list[lifted[lifted.length - 1]];
+                                const lastBottom = geom(lastLifted).b + extra;
+                                if (extra > 0.5) {
+                                    rule(sel, k, prev, extra);
+                                    shift += extra;
+                                }
+                                // drawn in their new places; the document order (and typing, selecting) stays the same
+                                rules.push(`${sel} { position: relative !important; top: ${top - t}px !important; }`);
+                                lifted.forEach((j) => rules.push(`${selOf(j)} { position: relative !important; top: ${-lift}px !important; }`));
+                                const pictureBottom = top + (b - t);
+                                const afterLifted = lastBottom - lift;
+                                last = Math.max(last, afterLifted, pictureBottom);
+                                // the block after them starts below the picture
+                                carry = pictureBottom - (lastBottom + 0);
+                                i = lifted[lifted.length - 1];
+                                continue;
+                            }
+                        }
+                    }
+                    const add = extra + push;
+                    if (add > 0.5) {
+                        rule(sel, k, prev, add);
+                        shift += add;
+                    }
+                    last = Math.max(last, b + (push > 0.5 ? push : 0));
                 }
-                last = Math.max(last, b + (push > 0.5 ? push : 0));
-            });
+            };
+            placeList(kids, (i) => `.rd-ied-doc .sr-surface > :nth-child(${i + 1})`);
             st.textContent = rules.join('\n');
+            if (scroller && scroller.scrollTop !== keepTop) scroller.scrollTop = keepTop;
             const n = Math.max(1, Math.floor((last + padB - 1) / (P + G)) + 1);
             pageEl.style.setProperty('--pe-sheet-h', `${P}px`);
             pageEl.style.setProperty('--pe-gap', `${G}px`);
             pageEl.style.setProperty('--pe-pages', String(n));
-            setPages(n);
-            setSheetH(P);
+            // a new sheet is drawn in the same frame as the text that needs it (no frame without it)
+            if (sync) {
+                flushSync(() => {
+                    setPages(n);
+                    setSheetH(P);
+                });
+            } else {
+                setPages(n);
+                setSheetH(P);
+            }
         };
         const schedule = () => {
-            if (!raf) raf = requestAnimationFrame(layout);
+            if (!raf) raf = requestAnimationFrame(() => layout(true));
         };
         layout();
         const mo = new MutationObserver(schedule);
@@ -2733,6 +2893,58 @@ function DocSheets({ wrap, aspect, hf, onHf }: { wrap: React.RefObject<HTMLDivEl
             if (styleRef.current) styleRef.current.textContent = '';
         };
     }, [pageEl, aspect]);
+
+    // A click in the blank space at the bottom of a sheet (left because what comes next did not fit and starts on a
+    // later sheet) puts the cursor at the end of the last line above it, as in Google Docs, instead of jumping into
+    // the content on the next sheet. Every other click works as before.
+    useEffect(() => {
+        if (!pageEl) return undefined;
+        const BLOCKS = 'p, h1, h2, h3, h4, h5, h6, li, pre, table, figure, blockquote, hr, .sr-code-widget';
+        const onDown = (e: MouseEvent) => {
+            if (e.button !== 0 || e.detail > 1 || e.shiftKey) return;
+            const surface = pageEl.querySelector<HTMLElement>('.sr-surface');
+            const target = e.target as HTMLElement | null;
+            if (!surface || !target || !surface.contains(target)) return;
+            const sheetH = parseFloat(pageEl.style.getPropertyValue('--pe-sheet-h')) || 0;
+            const gap = parseFloat(pageEl.style.getPropertyValue('--pe-gap')) || DOC_SHEET_GAP;
+            if (!sheetH) return;
+            const box = pageEl.getBoundingClientRect();
+            const z = box.height / Math.max(1, pageEl.offsetHeight) || 1;
+            const y = (e.clientY - box.top) / z;
+            const sheetOf = (py: number) => Math.floor(py / (sheetH + gap));
+            // the blocks right above and right below the click (leaf blocks only: a wrapper spans both)
+            let above: { el: HTMLElement; bottom: number } | null = null;
+            let below: { el: HTMLElement; top: number } | null = null;
+            let onBlock = false; // the click is on a block itself (its text, picture …): the normal click
+            surface.querySelectorAll<HTMLElement>(BLOCKS).forEach((el) => {
+                if (el.querySelector(BLOCKS) || el.closest('.sr-code-widget') !== el && el.closest('.sr-code-widget')) return;
+                const r = el.getBoundingClientRect();
+                const top = (r.top - box.top) / z;
+                const bottom = (r.bottom - box.top) / z;
+                if (top <= y && bottom >= y) {
+                    onBlock = true;
+                    return;
+                }
+                if (bottom < y && (!above || bottom > above.bottom)) above = { el, bottom };
+                if (top > y && (!below || top < below.top)) below = { el, top };
+            });
+            const a = above as { el: HTMLElement; bottom: number } | null;
+            const b = below as { el: HTMLElement; top: number } | null;
+            // only the blank left at the end of a sheet: the next content starts on a later sheet
+            if (onBlock || !a || !b || sheetOf(b.top) <= sheetOf(y) || sheetOf(a.bottom) !== sheetOf(y)) return;
+            if (!a.el.isContentEditable || a.el.closest('.sr-code-widget')) return; // a picture / code block above: as before
+            e.preventDefault();
+            surface.focus({ preventScroll: true });
+            const r = document.createRange();
+            r.selectNodeContents(a.el);
+            r.collapse(false);
+            const sel = window.getSelection();
+            sel?.removeAllRanges();
+            sel?.addRange(r);
+        };
+        pageEl.addEventListener('mousedown', onDown, true);
+        return () => pageEl.removeEventListener('mousedown', onDown, true);
+    }, [pageEl]);
 
     /** a click in a sheet's writing area (below the text, or on a later page) puts the cursor at the end of the document */
     const focusEnd = (e: React.MouseEvent) => {

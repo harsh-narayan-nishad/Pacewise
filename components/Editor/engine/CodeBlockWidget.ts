@@ -139,6 +139,21 @@ export class CodeBlockWidget {
     this.ta.focus();
   }
 
+  /**
+   * Same formatting as `formatNow`, but without focusing the block or using the browser's per-field undo:
+   * used by "Format all code", which records the whole batch as ONE editor history step instead.
+   * Returns true when the code (or its detected language) changed.
+   */
+  formatSilently(): boolean {
+    const indent = this.prefs.indent === "tab" ? "\t" : " ".repeat(Number(this.prefs.indent));
+    const res = formatCode(this.ta.value, this.lang, { indent });
+    const langChanged = res.lang !== this.lang;
+    if (langChanged) this.setLanguage(res.lang);
+    const codeChanged = res.code !== this.ta.value;
+    if (codeChanged) this.setCode(res.code);
+    return langChanged || codeChanged;
+  }
+
   setCode(code: string): void {
     this.ta.value = code;
     this.render();

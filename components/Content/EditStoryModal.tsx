@@ -133,7 +133,7 @@ export function EditStoryModal({ story, onClose, onSaved, onDeleted }: EditStory
             {!story.media && (
               <section>
                 <SectionHeading note="* Required">Your story</SectionHeading>
-                <StoryTextEditor initial={initialDoc} draftSlot={draftSlot} onChange={setRichDoc} />
+                <StoryTextEditor initial={initialDoc} draftSlot={draftSlot} onChange={setRichDoc} bookButton />
               </section>
             )}
 

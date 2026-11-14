@@ -181,6 +181,7 @@ export function AddStoryModal({ open, onClose, onCreated }: AddStoryModalProps) 
                   key={editorKey}
                   draftSlot={DRAFT_SLOT}
                   onChange={setRichDoc}
+                  bookButton
                   placeholder="Write or paste your story here. Use the ribbon for formatting, code blocks, images and tables."
                 />
               </section>
