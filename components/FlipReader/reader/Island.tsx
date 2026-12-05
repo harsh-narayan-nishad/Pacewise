@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BookOpen, ChevronDown, ChevronLeft, ChevronRight, Droplet, Eye, FolderOpen, LayoutGrid, Maximize2, Minimize2, Moon, Pause, PenLine, Play, RectangleVertical, RotateCcw, RotateCw, Search, Sun, SunMoon, Waves, ZoomIn, ZoomOut } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronLeft, ChevronRight, Droplet, Eye, FolderOpen, LayoutGrid, Maximize2, Minimize2, Moon, Pause, PenLine, Play, RectangleVertical, RotateCcw, RotateCw, ScrollText, Search, Sun, SunMoon, Waves, ZoomIn, ZoomOut } from 'lucide-react';
 
 import type { LayoutMode } from '@/components/FlipReader/flip-book';
 
@@ -36,6 +36,7 @@ const ICONS = {
     shrink: Minimize2,
     one: RectangleVertical,
     two: BookOpen,
+    scroll: ScrollText,
     pages: LayoutGrid,
     sun: Sun,
     moon: Moon,
@@ -225,6 +226,9 @@ export interface IslandProps {
     onTogglePlay: () => void;
     onWpm: (wpm: number) => void;
     onMode: (mode: LayoutMode) => void;
+    /** book: pages flip like a book; scroll: pages one after another (no book) */
+    view: 'book' | 'scroll';
+    onView: (view: 'book' | 'scroll') => void;
     onRotate: (direction: -1 | 1) => void;
     onZoom: () => void;
     /** zoom the page with buttons (1 = not zoomed) */
@@ -408,6 +412,20 @@ export function Island(p: IslandProps) {
                                         <Icon d={PATH.two} />
                                     </button>
                                     <span className="rd-cap">{'Two pages'}</span>
+                                </span>
+                                <span className="rd-lw">
+                                    <button
+                                        className="rd-btn"
+                                        data-on={p.view === 'scroll'}
+                                        aria-pressed={p.view === 'scroll'}
+                                        onClick={() => p.onView(p.view === 'scroll' ? 'book' : 'scroll')}
+                                        disabled={off}
+                                        aria-label={p.view === 'scroll' ? 'Switch to book view' : 'Switch to scroll view'}
+                                        title={p.view === 'scroll' ? 'Book view: flip pages like a book' : 'Scroll view: read pages one after another, without the book'}
+                                    >
+                                        <Icon d={p.view === 'scroll' ? PATH.two : PATH.scroll} />
+                                    </button>
+                                    <span className="rd-cap">{p.view === 'scroll' ? 'Book' : 'Scroll'}</span>
                                 </span>
                                 <span className="rd-sep" aria-hidden="true" />
                                 <span className="rd-lw">

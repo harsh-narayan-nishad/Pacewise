@@ -324,6 +324,21 @@ export function PagesTray(p: Props) {
                         >
                             {deleteCount > 1 ? `Delete ${deleteCount}` : 'Delete'}
                         </button>
+                        <button
+                            type="button"
+                            className="rd-btn rd-wide rd-danger"
+                            onClick={() => {
+                                if (!p.onDeleteMany || count === 0) return;
+                                if (!window.confirm(`Delete all ${count} page${count === 1 ? '' : 's'}? You can undo this.`)) return;
+                                p.onDeleteMany(p.doc.items.map((_, i) => i));
+                                setPicked([]);
+                            }}
+                            disabled={count === 0 || !p.onDeleteMany}
+                            aria-label="Delete all pages"
+                            title="Delete every page (Undo brings them back)"
+                        >
+                            Delete all
+                        </button>
                     </div>
 
                     <div className="rd-tray-add">

@@ -1049,3 +1049,16 @@ body:has(.reader[data-rtheme='night']) .ql {
 /* Profile tabs: the same glass buttons; the open tab is filled with the accent instead of glass */
 .qt-tab[aria-pressed='true'] { background: var(--accent); color: var(--accent-fg); text-shadow: none; }
 .qt-tab[aria-pressed='true'] .rd-corner-lg { display: none; }
+
+/* =====================================================================
+   Scroll view: pages one after another, scrolled like a PDF in Preview
+   (top to bottom while reading, left to right while editing pages)
+   ===================================================================== */
+.rd-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
+.rd-scroll[data-dir='y'] { overflow-x: hidden; }
+.rd-scroll[data-dir='x'] { overflow-y: hidden; }
+.rd-scroll-track { display: flex; box-sizing: border-box; }
+.rd-scroll[data-dir='y'] .rd-scroll-track { flex-direction: column; align-items: center; min-width: 100%; }
+.rd-scroll[data-dir='x'] .rd-scroll-track { flex-direction: row; align-items: center; width: max-content; min-height: 100%; }
+.rd-scroll-page { position: relative; flex: none; overflow: hidden; border-radius: 4px; background: #fbfbfa; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 8px 24px rgba(0, 0, 0, 0.12); }
+.rd-scroll[data-night] .rd-scroll-page { background: #141518; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.35); }

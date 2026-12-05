@@ -28,6 +28,7 @@ import { Island, ShowBar, ThemeChoice } from './Island';
 import { InsertMode, PagesTray } from './PagesTray';
 import { HiddenPage, HighlightTarget, ImagePage, PdfPage, TextPage } from './pages';
 import { SearchPanel } from './SearchPanel';
+import { ScrollReader, ScrollReaderHandle } from './ScrollReader';
 import { useZoom } from './useZoom';
 import { useFlipbookTimeLog } from './useFlipbookTimeLog';
 
@@ -101,6 +102,13 @@ export default function Reader() {
     const [wpm, setWpm] = useState(200);
     const [hidden, setHidden] = useState(false);
     const [mode, setMode] = useState<LayoutMode>('double'); // both pages of the spread are shown, like a dual-screen phone
+    /** book: pages flip like a book; scroll: pages one after another, scrolled like a PDF in Preview (no book) */
+    const [view, setView] = useState<'book' | 'scroll'>('book');
+    const viewRef = useRef(view);
+    viewRef.current = view;
+    const scrollRef = useRef<ScrollReaderHandle>(null);
+    /** back to the book from the scroll view: it opens on the page that was being read */
+    const bookReturn = useRef<number | null>(null);
     const [rotation, setRotation] = useState(0); // 0 / 90 / 180 / 270
     const [zoomed, setZoomed] = useState(false);
     const [mounted, setMounted] = useState(false);
@@ -199,6 +207,7 @@ export default function Reader() {
             if (typeof p.comfortAuto === 'boolean') setComfortAuto(p.comfortAuto);
             if (typeof p.invertPages === 'boolean') setInvertPages(p.invertPages);
             if (typeof p.flipBlur === 'boolean') setFlipBlur(p.flipBlur);
+            if (p.view === 'book' || p.view === 'scroll') setView(p.view);
         } catch {
             /* ignore */
         }
@@ -208,11 +217,11 @@ export default function Reader() {
     useEffect(() => {
         if (!mounted) return;
         try {
-            localStorage.setItem(PREFS_KEY, JSON.stringify({ wpm, hidden, modeV2: mode, theme, comfort, comfortLevel, comfortAuto, invertPages, flipBlur }));
+            localStorage.setItem(PREFS_KEY, JSON.stringify({ wpm, hidden, modeV2: mode, theme, comfort, comfortLevel, comfortAuto, invertPages, flipBlur, view }));
         } catch {
             /* ignore */
         }
-    }, [wpm, hidden, mode, theme, comfort, comfortLevel, comfortAuto, invertPages, flipBlur, mounted]);
+    }, [wpm, hidden, mode, theme, comfort, comfortLevel, comfortAuto, invertPages, flipBlur, view, mounted]);
 
     /* ---------- day / night ---------- */
     useEffect(() => {
@@ -509,13 +518,19 @@ export default function Reader() {
 
     /* ---------- navigation ---------- */
     const api = () => bookRef.current?.pageFlip();
-    const goNext = () => void api()?.flipNext();
-    const goPrev = () => void api()?.flipPrev();
+    /** scroll view: the page in view (0-based, pages of the file only) */
+    const scrollPage = () => Math.min(Math.max(0, current - lead), Math.max(0, count - 1));
+    const goNext = () => (view === 'scroll' ? scrollRef.current?.scrollToPage(scrollPage() + 1) : void api()?.flipNext());
+    const goPrev = () => (view === 'scroll' ? scrollRef.current?.scrollToPage(scrollPage() - 1) : void api()?.flipPrev());
     // the page box counts real pages only (covers are not numbered)
-    const gotoPage = (n: number) => api()?.flip(n - 1 + lead);
+    const gotoPage = (n: number) => (view === 'scroll' ? scrollRef.current?.scrollToPage(n - 1) : api()?.flip(n - 1 + lead));
 
     /* ---------- go to any page (whole-book index). Far jumps animate only the last sheet. ---------- */
     const navigate = (abs: number) => {
+        if (view === 'scroll') {
+            scrollRef.current?.scrollToPage(abs - lead);
+            return;
+        }
         const target = Math.min(Math.max(0, abs), Math.max(0, total - 1));
         setPending(target); // start drawing the destination right away
         bookRef.current?.pageFlip().flip(target);
@@ -966,6 +981,32 @@ export default function Reader() {
     /* ---------- auto flip: time per spread = words on screen / WPM ---------- */
     useEffect(() => {
         if (!playing || !doc) return undefined;
+        if (view === 'scroll') {
+            // scroll view: one page at a time, then on to the next page
+            const i = Math.min(Math.max(0, current - lead), Math.max(0, count - 1));
+            if (i >= count - 1) {
+                setPlaying(false);
+                return undefined;
+            }
+            let stop = false;
+            let t: ReturnType<typeof setTimeout> | undefined;
+            (async () => {
+                let words = 0;
+                try {
+                    words = await getPageWords(doc, i);
+                } catch {
+                    /* use the default delay */
+                }
+                if (stop) return;
+                const ms = words > 0 ? Math.max(600, (words / wpm) * 60000) : 3000;
+                setDelay(ms);
+                t = setTimeout(() => scrollRef.current?.scrollToPage(i + 1), ms);
+            })();
+            return () => {
+                stop = true;
+                if (t) clearTimeout(t);
+            };
+        }
         const book = bookRef.current?.pageFlip();
         if (!book) return undefined;
 
@@ -1002,13 +1043,17 @@ export default function Reader() {
             if (timer) clearTimeout(timer);
         };
         // `current` changes after each completed flip, which schedules the next one
-    }, [playing, wpm, current, tick, doc, total, lead, count]);
+    }, [playing, wpm, current, tick, doc, total, lead, count, view]);
 
     useEffect(() => {
         if (!playing) setDelay(null);
     }, [playing]);
 
     /* ---------- keyboard ---------- */
+    const goNextRef = useRef(goNext);
+    goNextRef.current = goNext;
+    const goPrevRef = useRef(goPrev);
+    goPrevRef.current = goPrev;
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
@@ -1030,14 +1075,21 @@ export default function Reader() {
             if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
             if (t && t.tagName === 'BUTTON' && e.key === ' ') return;
             const book = bookRef.current?.pageFlip();
+            const scrolling = viewRef.current === 'scroll';
             switch (e.key) {
                 case 'ArrowRight':
                 case 'PageDown':
-                    book?.flipNext();
+                    if (scrolling) {
+                        e.preventDefault();
+                        goNextRef.current();
+                    } else book?.flipNext();
                     break;
                 case 'ArrowLeft':
                 case 'PageUp':
-                    book?.flipPrev();
+                    if (scrolling) {
+                        e.preventDefault();
+                        goPrevRef.current();
+                    } else book?.flipPrev();
                     break;
                 case ' ':
                     e.preventDefault();
@@ -1123,6 +1175,27 @@ export default function Reader() {
             })
           : doc.pages.map((p, i) => <TextPage key={i} data={p} index={i} highlight={hl(i)} night={night} />);
 
+    /** scroll view: one page of the file, drawn while it is near the view */
+    const renderScrollPage = (i: number, active: boolean) => {
+        if (!doc) return null;
+        if (doc.kind !== 'pages') return <TextPage data={doc.pages[i]} index={i} highlight={hl(i)} night={night} />;
+        const it = doc.items[i];
+        if (!it) return null;
+        if (it.hidden) return <HiddenPage night={night} />;
+        return it.type === 'pdf' ? (
+            <PdfPage pdf={it.src.pdf} index={it.index} active={active} quality={quality} highlight={hl(i)} dark={night && invertPages} overlays={it.overlays} />
+        ) : (
+            <ImagePage item={it} active={active} quality={quality} night={night} invert={night && invertPages} />
+        );
+    };
+    const switchView = (v: 'book' | 'scroll') => {
+        if (v === view) return;
+        setPlaying(false);
+        resetZoom();
+        if (v === 'book') bookReturn.current = current;
+        setView(v);
+    };
+
     const bookPages = !covers
         ? contentPages
         : [
@@ -1157,7 +1230,24 @@ export default function Reader() {
 
             <div className="rd-box" ref={boxRef} role="region" aria-label={doc ? `Book: ${doc.title}` : 'Book reader'}>
                 <div className="rd-zoom" ref={zoomRef}>
-                {doc && box.w > 0 && (
+                {doc && box.w > 0 && view === 'scroll' && (
+                    <ScrollReader
+                        key={doc.id}
+                        ref={scrollRef}
+                        count={count}
+                        ratio={ratio}
+                        box={box}
+                        horizontal={trayOpen || annotating || imageEditing || editing}
+                        night={night}
+                        current={Math.min(Math.max(0, current - lead), Math.max(0, count - 1))}
+                        renderPage={renderScrollPage}
+                        onPage={(i) => {
+                            setCurrent(i + lead);
+                            setVisible([i + lead]);
+                        }}
+                    />
+                )}
+                {doc && box.w > 0 && view === 'book' && (
                     <div
                         className="rd-rot"
                         style={{
@@ -1187,6 +1277,19 @@ export default function Reader() {
                             maxShadowOpacity={0.8}
                             mobileScrollSupport={false}
                             onInit={(e) => {
+                                const back = bookReturn.current;
+                                bookReturn.current = null;
+                                if (back !== null && back > 0) {
+                                    // back from the scroll view: open on the page that was being read
+                                    setTimeout(() => {
+                                        const b = bookRef.current?.pageFlip();
+                                        if (!b) return;
+                                        b.turnToPage(back);
+                                        setCurrent(back);
+                                        syncVisible(b);
+                                    }, 0);
+                                    return;
+                                }
                                 setCurrent(e.data.page);
                                 syncVisible(e.object);
                             }}
@@ -1333,6 +1436,8 @@ export default function Reader() {
                         onTogglePlay={() => setPlaying((p) => !p)}
                         onWpm={setWpm}
                         onMode={setMode}
+                        view={view}
+                        onView={switchView}
                         onRotate={rotate}
                         onZoom={() => void toggleZoom()}
                         zoomScale={zoomScale}
