@@ -40,6 +40,9 @@ export interface ImageSource {
     code?: { name: string; text: string; firstLine: number };
     /** a page made from a rich-text document: its HTML and page settings, so it can be edited in the preview and drawn again */
     doc?: PageDoc;
+    /** a blank page added from the pages strip ("Blank page"): it stays blank; a document written while it is the
+     *  current page starts on the page after it instead of replacing it */
+    spacer?: boolean;
 }
 
 /** The document content of one book page (see lib/flipreader/docToBook.ts). */

@@ -1,4 +1,5 @@
 import { HtmlSanitizer } from "@/lib/editor/html/HtmlSanitizer";
+import { cleanInheritedColors, cleanPastedHtml } from "@/lib/editor/html/PasteCleaner";
 import { CodeBlockWidget, CodePrefs } from "@/components/Editor/engine/CodeBlockWidget";
 import { HistoryStack } from "@/components/Editor/engine/HistoryStack";
 import { SelectionMemento, restoreOffsets, selectionOffsets, textNodes } from "@/components/Editor/engine/SelectionMemento";
@@ -96,6 +97,8 @@ export class EditorSurface {
   }
 
   private hydrate(): void {
+    cleanInheritedColors(this.el); // black boxes / white text left by pastes from before the paste cleanup
+    setTimeout(() => void this.localizeRemoteImages(), 0); // pictures pasted earlier as links to another site
     this.el.querySelectorAll("pre").forEach((pre) => {
       this.replaceWithWidget(pre, pre.textContent?.replace(/\n$/, "") ?? "", pre.getAttribute("data-lang") ?? "plaintext");
     });
@@ -414,6 +417,58 @@ export class EditorSurface {
     });
   }
 
+  /**
+   * Pictures that are links to another site (pasted from a web page) are downloaded and stored in the document, like
+   * an inserted image file: they stay when the site is offline or removes them, and can be drawn into book pages
+   * (a page picture can only use pictures it can read). The site's own server is tried first; most sites do not let
+   * other sites read their images, so then Pacewise's server fetches it (app/api/image-proxy).
+   */
+  async localizeRemoteImages(): Promise<void> {
+    const imgs = Array.from(this.el.querySelectorAll<HTMLImageElement>("img")).filter((img) => {
+      const src = img.getAttribute("src") ?? "";
+      return /^https?:\/\//i.test(src) && !img.hasAttribute("data-sr-src") && !img.hasAttribute("data-localizing");
+    });
+    if (!imgs.length) return;
+    let failed = 0;
+    let changed = false;
+    await Promise.all(
+      imgs.map(async (img) => {
+        const src = img.getAttribute("src")!;
+        img.setAttribute("data-localizing", "true");
+        try {
+          const blob = await this.fetchImage(src);
+          const file = new File([blob], "image", { type: blob.type });
+          const dataUrl = await this.downscale(file);
+          const id = await this.hooks.storeImage(dataUrl);
+          if (!img.isConnected) return; // removed meanwhile
+          img.setAttribute("src", dataUrl);
+          img.setAttribute("data-sr-src", `sr-img:${id}`);
+          img.setAttribute("data-img-id", id);
+          changed = true;
+        } catch {
+          failed++;
+        } finally {
+          img.removeAttribute("data-localizing");
+        }
+      })
+    );
+    if (changed) { this.hooks.onChange(); this.record(); }
+    if (failed) this.hooks.notify(failed === 1 ? "One picture could not be downloaded; it is kept as a link to its site." : `${failed} pictures could not be downloaded; they are kept as links to their site.`);
+  }
+
+  private async fetchImage(url: string): Promise<Blob> {
+    const ok = (b: Blob) => /^image\/(png|jpe?g|gif|webp|avif)$/i.test(b.type) && b.size > 0 && b.size <= 12 * 1024 * 1024;
+    try {
+      const r = await fetch(url, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" });
+      if (r.ok) { const b = await r.blob(); if (ok(b)) return b; }
+    } catch { /* the site does not allow it: through Pacewise's server */ }
+    const r = await fetch(`/api/image-proxy?url=${encodeURIComponent(url)}`, { credentials: "same-origin" });
+    if (!r.ok) throw new Error("image fetch failed");
+    const b = await r.blob();
+    if (!ok(b)) throw new Error("not an image");
+    return b;
+  }
+
   insertImageRef(id: string, dataUrl: string, alt: string): void {
     this.memento.restore();
     this.record();
@@ -464,7 +519,8 @@ export class EditorSurface {
     const html = dt.getData("text/html");
     const text = dt.getData("text/plain");
     e.preventDefault();
-    if (html) { this.insertHtml(html); return; }
+    // the source page's own backgrounds / text colours (e.g. a dark-themed site) are dropped: the text takes the document's colours
+    if (html) { this.insertHtml(cleanPastedHtml(html)); void this.localizeRemoteImages(); return; }
     if (text) this.insertText(text);
   }
 

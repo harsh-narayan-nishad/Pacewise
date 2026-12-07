@@ -174,6 +174,8 @@ export default function Reader() {
     /** the book as it was when the page editor opened: Cancel goes back to it, so nothing from the window reaches the PDF */
     const annotStart = useRef<{ items: PageItem[]; history: number; sel: number } | null>(null);
     const [sel, setSel] = useState(0); // selected page (0-based, pages of the file only)
+    const selRef = useRef(0);
+    selRef.current = sel;
     const [insertMode, setInsertMode] = useState<InsertMode>('after');
     /** several files added to an open book: the drop box opens in the middle of the screen, to put them in order first */
     const [binFiles, setBinFiles] = useState<File[] | null>(null);
@@ -724,18 +726,20 @@ export default function Reader() {
         setImageEditing(false);
     };
 
+    /* The page editor's handlers read the page it is on from `selRef`, not `sel`: the editor may call one from an
+       earlier render (e.g. Apply after its document was baked), and the page can have moved since (a kept blank page). */
     /** This page's layers, plus any pages a document written on it runs on to (added right after it). */
     const withAnnotation = (items: PageItem[], overlays: Overlay[], extraPages: ImageSource[]) => {
-        const next = items.map((it, i) => (i === sel ? { ...it, overlays } : it));
+        const next = items.map((it, i) => (i === selRef.current ? { ...it, overlays } : it));
         if (!extraPages.length) return next;
         const added = extraPages.map((src) => imageItem(src));
         addToWindow(added.map((a) => a.id)); // pages a document runs on to belong to the editor's window too
-        return insertAt(next, sel + 1, added);
+        return insertAt(next, selRef.current + 1, added);
     };
     const addToWindow = (ids: string[]) => setAnnotIds((cur) => [...cur, ...ids.filter((id) => !cur.includes(id))]);
 
     const pageAnnotateApply = (overlays: Overlay[], extraPages: ImageSource[] = []) => {
-        editPages((items) => withAnnotation(items, overlays, extraPages), extraPages, sel);
+        editPages((items) => withAnnotation(items, overlays, extraPages), extraPages, selRef.current);
         annotStart.current = null; // applied: the window's pages are now part of the PDF
         setAnnotating(false);
     };
@@ -743,7 +747,7 @@ export default function Reader() {
     /** Keep what was added to this page, then open the previous (-1) or next (+1) page in the editor. */
     const pageAnnotateGo = (overlays: Overlay[], delta: number, extraPages: ImageSource[] = []) => {
         const n = (pagesDoc?.items.length ?? 0) + extraPages.length;
-        const to = sel + delta;
+        const to = selRef.current + delta;
         if (to < 0 || to >= n) return;
         editPages((items) => withAnnotation(items, overlays, extraPages), extraPages, to);
     };
@@ -754,11 +758,11 @@ export default function Reader() {
      * current page is copied with everything on it.
      */
     const pageAnnotateInsert = (overlays: Overlay[], extraPages: ImageSource[] = [], blank?: ImageSource) => {
-        const at = sel + 1 + extraPages.length;
+        const at = selRef.current + 1 + extraPages.length;
         editPages(
             (items) => {
                 const next = withAnnotation(items, overlays, extraPages);
-                const added = blank ? imageItem(blank) : duplicateItem(next[sel]);
+                const added = blank ? imageItem(blank) : duplicateItem(next[selRef.current]);
                 addToWindow([added.id]);
                 return insertAt(next, at, [added]);
             },
@@ -770,7 +774,7 @@ export default function Reader() {
     /** From the page editor: code / text files become pages (as many as they need) right after this page, in the window. */
     const pageAnnotateInsertPages = (overlays: Overlay[], extraPages: ImageSource[] = [], srcs: ImageSource[]) => {
         if (srcs.length === 0) return;
-        const at = sel + 1 + extraPages.length;
+        const at = selRef.current + 1 + extraPages.length;
         editPages(
             (items) => {
                 const next = withAnnotation(items, overlays, extraPages);
@@ -779,13 +783,13 @@ export default function Reader() {
                 return insertAt(next, at, added);
             },
             [...extraPages, ...srcs],
-            sel // the editor stays on its page (no reload of the window); the new pages show up after it
+            selRef.current // the editor stays on its page (no reload of the window); the new pages show up after it
         );
     };
 
     /** From the page editor's page bar: keep this page's work and hide / show the page (left out of the book and the PDF). */
     const pageAnnotateHide = (overlays: Overlay[], hidden: boolean) => {
-        editPages((items) => items.map((it, i) => (i === sel ? { ...it, overlays, hidden } : it)), [], sel);
+        editPages((items) => items.map((it, i) => (i === selRef.current ? { ...it, overlays, hidden } : it)), [], selRef.current);
     };
 
     /**
@@ -838,6 +842,24 @@ export default function Reader() {
 
     /** Document mode, leaving it: the written page becomes the page being edited (same page, its layers kept). */
     const pageAnnotateReplace = (src: ImageSource) => {
+        const sel = selRef.current; // the page the editor is on now (see selRef)
+        const cur = docRef.current?.kind === 'pages' ? docRef.current.items[sel] : undefined;
+        if (cur?.type === 'image' && cur.src.spacer && cur.overlays.length === 0) {
+            // a blank page from the pages strip stays: the document goes on a new page right after it (the editor
+            // stays on the document, which keeps this item's id; the blank page comes back before it as a new item)
+            editPages(
+                (items) => {
+                    const it = items[sel];
+                    const written = { ...imageItem(src), id: it.id, overlays: it.overlays, hidden: it.hidden };
+                    const kept = imageItem(cur.src);
+                    return [...items.slice(0, sel), kept, written, ...items.slice(sel + 1)];
+                },
+                [src],
+                sel + 1
+            );
+            selRef.current = sel + 1; // before the next render: an Apply already under way goes to the document's page
+            return;
+        }
         editPages((items) => items.map((it, i) => (i === sel ? { ...imageItem(src), id: it.id, overlays: it.overlays, hidden: it.hidden } : it)), [src], sel);
     };
 
@@ -898,7 +920,7 @@ export default function Reader() {
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, c.width, c.height);
             const blob: Blob = await new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('The blank page could not be made.'))), 'image/png'));
-            const src: ImageSource = { id: newId(), kind: 'image', name: 'Blank page', blob, width: c.width, height: c.height };
+            const src: ImageSource = { id: newId(), kind: 'image', name: 'Blank page', blob, width: c.width, height: c.height, spacer: true };
             const at = insertMode === 'end' || cur.items.length === 0 ? cur.items.length : insertMode === 'before' ? sel : sel + 1;
             editPages((items) => insertAt(items, at, [imageItem(src)]), [src], at);
         } catch (e) {

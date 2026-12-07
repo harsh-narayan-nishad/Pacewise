@@ -1,5 +1,5 @@
 import type { PageSettings } from '@/lib/editor/model/RichDocument';
-import { elementToPageImages } from '@/lib/flipreader/domToImage';
+import { elementToPageImages, fetchBlob } from '@/lib/flipreader/domToImage';
 import type { ImageSource, PageDoc } from '@/lib/flipreader/types';
 
 /** Width of each book page in pixels (about A4 at 150 dpi), sharp enough to read and small enough to keep in memory. */
@@ -7,7 +7,7 @@ const PAGE_WIDTH_PX = 1240;
 
 async function toDataUrl(url: string): Promise<string> {
     if (!url || url.startsWith('data:')) return url;
-    const blob = await (await fetch(url)).blob();
+    const blob = await fetchBlob(url); // a picture linked from another site comes through Pacewise's server
     return await new Promise((resolve, reject) => {
         const r = new FileReader();
         r.onload = () => resolve(String(r.result));

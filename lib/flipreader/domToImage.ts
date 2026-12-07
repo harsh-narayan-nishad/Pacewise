@@ -36,9 +36,28 @@ function inlineStyles(src: Element, dst: Element): void {
     }
 }
 
+/**
+ * The bytes of a picture or font, as a data URL. A picture linked from another site (pasted from a web page) can
+ * usually not be read by Pacewise directly (the site sends no CORS headers), so it is then fetched through
+ * Pacewise's own server (app/api/image-proxy). Without this it was left out of the page picture (a blank space).
+ */
+export async function fetchBlob(url: string): Promise<Blob> {
+    try {
+        const r = await fetch(url);
+        if (r.ok) return await r.blob();
+    } catch {
+        /* blocked by the site: through Pacewise's server below */
+    }
+    if (/^https?:\/\//i.test(url) && !url.startsWith(window.location.origin)) {
+        const r = await fetch(`/api/image-proxy?url=${encodeURIComponent(url)}`, { credentials: 'same-origin' });
+        if (r.ok) return await r.blob();
+    }
+    throw new Error(`Could not read ${url.slice(0, 80)}`);
+}
+
 async function toDataUrl(url: string): Promise<string> {
     if (url.startsWith('data:')) return url;
-    const blob = await (await fetch(url)).blob();
+    const blob = await fetchBlob(url);
     return await new Promise((resolve, reject) => {
         const r = new FileReader();
         r.onload = () => resolve(String(r.result));
