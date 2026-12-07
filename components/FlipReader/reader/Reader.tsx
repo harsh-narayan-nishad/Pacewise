@@ -26,6 +26,7 @@ import { ImageEditor } from './ImageEditor';
 import { PageEditor } from './PageEditor';
 import { Island, ShowBar, ThemeChoice } from './Island';
 import { InsertMode, PagesTray } from './PagesTray';
+import { MediaBin, MediaBinHandle } from './MediaBin';
 import { HiddenPage, HighlightTarget, ImagePage, PdfPage, TextPage } from './pages';
 import { SearchPanel } from './SearchPanel';
 import { ScrollReader, ScrollReaderHandle } from './ScrollReader';
@@ -174,6 +175,14 @@ export default function Reader() {
     const annotStart = useRef<{ items: PageItem[]; history: number; sel: number } | null>(null);
     const [sel, setSel] = useState(0); // selected page (0-based, pages of the file only)
     const [insertMode, setInsertMode] = useState<InsertMode>('after');
+    /** several files added to an open book: the drop box opens in the middle of the screen, to put them in order first */
+    const [binFiles, setBinFiles] = useState<File[] | null>(null);
+    const binRef = useRef<MediaBinHandle>(null);
+    const stageFiles = (files: File[]) => {
+        if (!files.length) return;
+        if (binRef.current) binRef.current.add(files); // already open: more files join it
+        else setBinFiles(files);
+    };
     const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     const [undoCount, setUndoCount] = useState(0);
@@ -183,9 +192,9 @@ export default function Reader() {
     const editingRef = useRef(false);
     const editorOpenRef = useRef(false); // an image or page editor is open (it handles its own Escape)
     useEffect(() => {
-        editingRef.current = editing || searchOpen || trayOpen || imageEditing || annotating; // while a panel is open, page shortcuts stay quiet
+        editingRef.current = editing || searchOpen || trayOpen || imageEditing || annotating || !!binFiles; // while a panel is open, page shortcuts stay quiet
         editorOpenRef.current = imageEditing || annotating;
-    }, [editing, searchOpen, trayOpen, imageEditing, annotating]);
+    }, [editing, searchOpen, trayOpen, imageEditing, annotating, binFiles]);
 
     /* ---------- derived page numbers ---------- */
     const covers = !!doc && design.covers;
@@ -480,6 +489,11 @@ export default function Reader() {
         const cur = docRef.current;
         if (!cur || cur.kind !== 'pages' || cur.items.length === 0) {
             await openFiles(files);
+            return;
+        }
+        if (files.length > 1) {
+            // several files: the drop box opens with them, to be put in order, then inserted
+            stageFiles(files);
             return;
         }
         setError(null);
@@ -868,6 +882,27 @@ export default function Reader() {
             setError(e instanceof Error ? e.message : 'Could not add these files.');
         } finally {
             setBusy(null);
+        }
+    };
+
+    /** Pages strip: a white page the shape of the book's pages, put where "Before / After page / At the end" says. */
+    const pageAddBlank = async () => {
+        const cur = docRef.current;
+        if (!cur || cur.kind !== 'pages') return;
+        try {
+            const c = document.createElement('canvas');
+            c.width = 1240;
+            c.height = Math.max(1, Math.round(1240 * (cur.ratio || 1754 / 1240)));
+            const ctx = c.getContext('2d');
+            if (!ctx) return;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, c.width, c.height);
+            const blob: Blob = await new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('The blank page could not be made.'))), 'image/png'));
+            const src: ImageSource = { id: newId(), kind: 'image', name: 'Blank page', blob, width: c.width, height: c.height };
+            const at = insertMode === 'end' || cur.items.length === 0 ? cur.items.length : insertMode === 'before' ? sel : sel + 1;
+            editPages((items) => insertAt(items, at, [imageItem(src)]), [src], at);
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'Could not add a blank page.');
         }
     };
 
@@ -1544,6 +1579,8 @@ export default function Reader() {
                     insertMode={insertMode}
                     onInsertMode={setInsertMode}
                     onAddFiles={(files) => void pageAdd(files)}
+                    onAddBlank={() => void pageAddBlank()}
+                    onStage={stageFiles}
                     onEdit={() => setImageEditing(true)}
                     onAnnotate={openAnnotate}
                     onConvert={() => void pageConvert()}
@@ -1559,6 +1596,16 @@ export default function Reader() {
                     onExport={() => void pageExport()}
                     exporting={exporting}
                     onClose={() => setTrayOpen(false)}
+                />
+            )}
+
+            {binFiles && (
+                <MediaBin
+                    ref={binRef}
+                    initial={binFiles}
+                    onClose={() => setBinFiles(null)}
+                    where={insertMode === 'before' ? 'Before page' : insertMode === 'after' ? 'After page' : 'At the end'}
+                    onInsert={(files) => void pageAdd(files)}
                 />
             )}
 

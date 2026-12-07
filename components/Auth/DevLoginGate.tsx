@@ -101,23 +101,19 @@ function AuthCard() {
   const [notice, setNotice] = useState<string | null>(null);
   const [needsVerification, setNeedsVerification] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [backendStatus, setBackendStatus] = useState<"connected" | "disconnected" | null>(null);
+  /** true when the server cannot be reached: a quiet line under the form says so (nothing is shown when it can) */
+  const [offline, setOffline] = useState(false);
 
-  // On every load/refresh of the sign-in page, check the backend's health and briefly show whether it is reachable.
+  // On every load/refresh of the sign-in page, check the backend's health.
   useEffect(() => {
     let cancelled = false;
-    let hideTimer: ReturnType<typeof setTimeout> | undefined;
-    const show = (status: "connected" | "disconnected") => {
-      if (cancelled) return;
-      setBackendStatus(status);
-      hideTimer = setTimeout(() => setBackendStatus(null), 3000);
-    };
-    if (!isApiEnabled()) { show("disconnected"); return () => { cancelled = true; if (hideTimer) clearTimeout(hideTimer); }; }
+    const done = (ok: boolean) => { if (!cancelled) setOffline(!ok); };
+    if (!isApiEnabled()) { done(false); return () => { cancelled = true; }; }
     fetch(API_HEALTH_URL, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
-      .then((body: { status?: string } | null) => show(body?.status === "ok" ? "connected" : "disconnected"))
-      .catch(() => show("disconnected"));
-    return () => { cancelled = true; if (hideTimer) clearTimeout(hideTimer); };
+      .then((body: { status?: string } | null) => done(body?.status === "ok"))
+      .catch(() => done(false));
+    return () => { cancelled = true; };
   }, []);
 
   /** Field names are shown on the sign-up form; elsewhere the placeholder says it and the name is for screen readers only. */
@@ -216,12 +212,6 @@ function AuthCard() {
 
   return (
     <div className="grid h-screen h-dvh w-full grid-rows-[minmax(0,1fr)] overflow-hidden lg:grid-cols-[1fr_1fr] xl:grid-cols-[2fr_3fr]">
-    {backendStatus && (
-      <motion.div role={backendStatus === "connected" ? "status" : "alert"} initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="fixed left-1/2 top-4 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-overlay/10 bg-canvas-raised px-4 py-2 text-sm text-ink shadow-lg">
-        <span className={`h-2 w-2 rounded-full ${backendStatus === "connected" ? "bg-emerald-500" : "bg-red-500"}`} />
-        {backendStatus === "connected" ? "Backend connected" : "Backend not connected"}
-      </motion.div>
-    )}
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className="flex h-full min-h-0 flex-col overflow-y-auto px-6 py-6 sm:px-12 sm:py-10 lg:px-12 xl:px-[8vw]">
     {/* tablets (iPad 11", portrait): the form in the middle of the screen, a little wider; laptops as before */}
     <div className="my-auto md:mx-auto md:w-full md:max-w-md lg:mx-0 lg:max-w-none">
@@ -318,6 +308,12 @@ function AuthCard() {
           </button>
         )}
       </form>
+      {offline && (
+        <motion.p role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }} className="mt-5 flex items-start gap-2 text-xs leading-relaxed text-ink-faint">
+          <span aria-hidden className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500/80" />
+          <span>Working offline. You can keep using {BRAND_NAME} on this device; sign-in and sync resume once the service is reachable.</span>
+        </motion.p>
+      )}
       </div>
     </div>
     <p className="pt-6 text-xs text-ink-faint md:text-center lg:text-left">&copy; {new Date().getFullYear()} {BRAND_NAME}</p>

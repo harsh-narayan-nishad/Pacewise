@@ -69,8 +69,11 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, Props>(function Scrol
     const measure = () => {
         const el = scrollRef.current;
         if (!el || count === 0) return;
-        const pos = horizontal ? el.scrollLeft : el.scrollTop;
         const size = horizontal ? el.clientWidth : el.clientHeight;
+        // pages that all fit sideways are centred: count from where the first one starts
+        const length = PAD * 2 + count * step - GAP;
+        const shift = horizontal ? Math.max(0, (size - length) / 2) : 0;
+        const pos = (horizontal ? el.scrollLeft : el.scrollTop) - shift;
         const first = Math.floor((pos - PAD) / step);
         const last = Math.floor((pos + size - PAD) / step);
         setNear((n) => {

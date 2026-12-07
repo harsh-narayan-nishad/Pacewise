@@ -1059,6 +1059,81 @@ body:has(.reader[data-rtheme='night']) .ql {
 .rd-scroll[data-dir='x'] { overflow-y: hidden; }
 .rd-scroll-track { display: flex; box-sizing: border-box; }
 .rd-scroll[data-dir='y'] .rd-scroll-track { flex-direction: column; align-items: center; min-width: 100%; }
-.rd-scroll[data-dir='x'] .rd-scroll-track { flex-direction: row; align-items: center; width: max-content; min-height: 100%; }
+.rd-scroll[data-dir='x'] .rd-scroll-track { flex-direction: row; align-items: center; justify-content: center; width: max-content; min-width: 100%; min-height: 100%; }
 .rd-scroll-page { position: relative; flex: none; overflow: hidden; border-radius: 4px; background: #fbfbfa; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 8px 24px rgba(0, 0, 0, 0.12); }
 .rd-scroll[data-night] .rd-scroll-page { background: #141518; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.35); }
+
+/* =====================================================================
+   Drop box: a centred sheet (opens when several files are added) to put
+   them in order before they are inserted. Apple product-page styling:
+   big headline, quiet surfaces, blue links, one filled blue action.
+   ===================================================================== */
+.rd-bin-backdrop { position: absolute; inset: 0; z-index: 95; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.38); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); animation: rd-bin-fade 0.24s ease-out; }
+.rd-bin {
+    --bin-bg: #ffffff; --bin-fg: #1d1d1f; --bin-dim: #6e6e73; --bin-soft: #f5f5f7; --bin-line: rgba(0, 0, 0, 0.08);
+    --bin-blue: #0071e3; --bin-blue-hover: #0077ed; --bin-link: #0066cc;
+    position: relative; width: min(820px, 100%); max-height: min(86vh, 720px); max-height: min(86dvh, 720px); overflow: auto;
+    display: grid; gap: 28px; padding: 44px 44px 28px; border-radius: 28px; background: var(--bin-bg); color: var(--bin-fg);
+    font: 400 15px/1.47 -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Helvetica Neue', system-ui, sans-serif; letter-spacing: -0.01em;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.08); text-shadow: none;
+    animation: rd-bin-pop 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.reader[data-rtheme='night'] .rd-bin { --bin-bg: #1d1d1f; --bin-fg: #f5f5f7; --bin-dim: #a1a1a6; --bin-soft: #2c2c2e; --bin-line: rgba(255, 255, 255, 0.1); --bin-blue: #0071e3; --bin-blue-hover: #0a84ff; --bin-link: #2997ff; }
+@keyframes rd-bin-fade { from { opacity: 0; } }
+@keyframes rd-bin-pop { from { opacity: 0; transform: scale(0.97) translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { .rd-bin-backdrop, .rd-bin { animation: none; } }
+
+.rd-bin-close { all: unset; position: absolute; right: 20px; top: 20px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--bin-soft); color: var(--bin-dim); cursor: pointer; transition: color 0.2s, background 0.2s; }
+.rd-bin-close:hover { color: var(--bin-fg); }
+
+.rd-bin-hero { display: grid; gap: 6px; padding-right: 40px; }
+.rd-bin-eyebrow { margin: 0; font-size: 14px; font-weight: 600; color: #bf4800; letter-spacing: -0.01em; }
+.reader[data-rtheme='night'] .rd-bin-eyebrow { color: #ff9f0a; }
+.rd-bin-h { margin: 0; font: 600 40px/1.1 -apple-system, BlinkMacSystemFont, 'SF Pro Display', Inter, 'Helvetica Neue', system-ui, sans-serif; letter-spacing: -0.028em; color: var(--bin-fg); }
+.rd-bin-sub { margin: 4px 0 0; max-width: 52ch; font-size: 17px; line-height: 1.47; color: var(--bin-dim); }
+.rd-bin-links { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-top: 14px; }
+.rd-bin-link { all: unset; display: inline-flex; align-items: center; gap: 4px; font-size: 17px; color: var(--bin-link); cursor: pointer; }
+.rd-bin-link:hover:not(:disabled) { text-decoration: underline; }
+.rd-bin-link:disabled { color: var(--bin-dim); opacity: 0.5; cursor: default; }
+.rd-bin-link-quiet { color: var(--bin-dim); }
+
+.rd-bin-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); align-items: start; gap: 22px 18px; padding: 22px; min-height: 180px; border-radius: 20px; background: var(--bin-soft); transition: box-shadow 0.2s; }
+.rd-bin[data-over] .rd-bin-list { box-shadow: inset 0 0 0 2px var(--bin-blue); }
+.rd-bin-clip { position: relative; display: grid; gap: 2px; cursor: grab; border-radius: 16px; outline: none; transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s; }
+.rd-bin-clip:hover { transform: translateY(-3px); }
+.rd-bin-clip:active { cursor: grabbing; }
+.rd-bin-clip:focus-visible .rd-bin-thumb { box-shadow: 0 0 0 3px var(--bin-blue); }
+.rd-bin-clip[data-dragging] { opacity: 0.3; transform: scale(0.96); }
+.rd-bin-thumb { position: relative; aspect-ratio: 3 / 4; margin-bottom: 10px; border-radius: 14px; overflow: hidden; display: grid; place-items: center; background: var(--bin-bg); color: var(--bin-dim); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.07); transition: box-shadow 0.35s; }
+.rd-bin-clip:hover .rd-bin-thumb { box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06), 0 16px 36px rgba(0, 0, 0, 0.12); }
+.rd-bin-clip[data-kind='pdf'] .rd-bin-thumb { color: #e30000; background: linear-gradient(180deg, var(--bin-bg) 0%, color-mix(in srgb, #ff3b30 7%, var(--bin-bg)) 100%); }
+.rd-bin-clip[data-kind='code'] .rd-bin-thumb { color: var(--bin-blue); background: linear-gradient(180deg, var(--bin-bg) 0%, color-mix(in srgb, #0071e3 8%, var(--bin-bg)) 100%); }
+.rd-bin-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.rd-bin-no { position: absolute; left: 10px; top: 10px; min-width: 24px; height: 24px; padding: 0 7px; box-sizing: border-box; display: grid; place-items: center; font-size: 12px; font-weight: 600; border-radius: 999px; background: var(--bin-fg); color: var(--bin-bg); font-variant-numeric: tabular-nums; }
+.rd-bin-x { all: unset; position: absolute; right: 8px; top: 8px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: #fff; cursor: pointer; opacity: 0; transform: scale(0.85); transition: opacity 0.2s, transform 0.2s; }
+.rd-bin-clip:hover .rd-bin-x, .rd-bin-clip:focus-within .rd-bin-x { opacity: 1; transform: none; }
+.rd-bin-x:focus-visible { opacity: 1; transform: none; outline: 2px solid var(--bin-blue); }
+@media (hover: none) { .rd-bin-x { opacity: 1; transform: none; } }
+.rd-bin-name { font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--bin-fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.rd-bin-size { font-size: 12px; color: var(--bin-dim); font-variant-numeric: tabular-nums; }
+.rd-bin-clip[data-gap]::after { content: ''; position: absolute; top: 0; height: calc(100% - 8px); width: 3px; border-radius: 2px; background: var(--bin-blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bin-blue) 22%, transparent); pointer-events: none; }
+.rd-bin-clip[data-gap='before']::after { left: -11px; }
+.rd-bin-clip[data-gap='after']::after { right: -11px; }
+
+.rd-bin-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-top: 4px; }
+.rd-bin-total { font-size: 14px; color: var(--bin-dim); font-variant-numeric: tabular-nums; }
+.rd-bin-cta { display: flex; gap: 12px; margin-left: auto; }
+.rd-bin-pill { all: unset; box-sizing: border-box; min-height: 44px; padding: 11px 22px; border-radius: 980px; font-size: 17px; font-weight: 400; text-align: center; background: var(--bin-blue); color: #fff; cursor: pointer; transition: background 0.2s; }
+.rd-bin-pill:hover { background: var(--bin-blue-hover); }
+.rd-bin-pill-2 { background: transparent; color: var(--bin-link); box-shadow: inset 0 0 0 1px var(--bin-link); }
+.rd-bin-pill-2:hover { background: var(--bin-link); color: #fff; }
+.rd-bin-pill:focus-visible, .rd-bin-link:focus-visible, .rd-bin-close:focus-visible { outline: 2px solid var(--bin-blue); outline-offset: 3px; }
+
+@media (max-width: 600px) {
+    .rd-bin { padding: 32px 20px 20px; gap: 22px; border-radius: 22px; }
+    .rd-bin-h { font-size: 30px; }
+    .rd-bin-sub, .rd-bin-link { font-size: 15px; }
+    .rd-bin-list { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); padding: 16px; gap: 18px 12px; }
+    .rd-bin-cta { width: 100%; }
+    .rd-bin-pill { flex: 1; }
+}

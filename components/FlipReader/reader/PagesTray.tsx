@@ -20,6 +20,10 @@ interface Props {
     insertMode: InsertMode;
     onInsertMode: (m: InsertMode) => void;
     onAddFiles: (files: File[]) => void;
+    /** several files at once: they open in the drop box, to be put in order before they are added */
+    onStage?: (files: File[]) => void;
+    /** a white page, put where "Before / After page / At the end" says */
+    onAddBlank?: () => void;
     onEdit: () => void;
     onAnnotate: () => void;
     onConvert: () => void;
@@ -197,7 +201,21 @@ export function PagesTray(p: Props) {
     }, [p.selected, count]);
 
     return (
-        <div ref={trayRef} className="rd-tray" role="dialog" aria-label="Pages" data-dropout={outside || undefined}>
+        <div
+            ref={trayRef}
+            className="rd-tray"
+            role="dialog"
+            aria-label="Pages"
+            data-dropout={outside || undefined}
+            onDrop={(e) => {
+                // several files dropped anywhere on the strip: into the drop box, to be put in order first
+                const files = Array.from(e.dataTransfer.files ?? []);
+                if (files.length < 2 || !p.onStage) return;
+                e.preventDefault();
+                e.stopPropagation();
+                p.onStage(files);
+            }}
+        >
             <LiquidGlass width="100%" height="auto" radius={28} blur={6}>
                 <div className="rd-tray-body">
                     <div className="rd-tray-head">
@@ -353,6 +371,11 @@ export function PagesTray(p: Props) {
                         <button type="button" className="rd-btn rd-wide rd-accent" onClick={() => fileRef.current?.click()}>
                             Choose files…
                         </button>
+                        {p.onAddBlank && (
+                            <button type="button" className="rd-btn rd-wide" onClick={p.onAddBlank} title="Add a blank white page">
+                                Blank page
+                            </button>
+                        )}
                         <input
                             ref={fileRef}
                             type="file"
@@ -362,7 +385,8 @@ export function PagesTray(p: Props) {
                             onChange={(e) => {
                                 const files = Array.from(e.target.files ?? []);
                                 e.target.value = '';
-                                if (files.length) p.onAddFiles(files);
+                                if (files.length > 1 && p.onStage) p.onStage(files);
+                                else if (files.length) p.onAddFiles(files);
                             }}
                         />
                     </div>
