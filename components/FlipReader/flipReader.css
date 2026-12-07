@@ -1072,7 +1072,7 @@ body:has(.reader[data-rtheme='night']) .ql {
 .rd-bin {
     --bin-bg: #ffffff; --bin-fg: #1d1d1f; --bin-dim: #6e6e73; --bin-soft: #f5f5f7; --bin-line: rgba(0, 0, 0, 0.08);
     --bin-blue: #0071e3; --bin-blue-hover: #0077ed; --bin-link: #0066cc;
-    position: relative; width: min(820px, 100%); max-height: min(86vh, 720px); max-height: min(86dvh, 720px); overflow: auto;
+    position: relative; width: min(960px, calc(100vw - 32px)); box-sizing: border-box; /* the same width as the page preview (.ql) */ max-height: min(86vh, 720px); max-height: min(86dvh, 720px); overflow: auto;
     display: grid; gap: 28px; padding: 44px 44px 28px; border-radius: 28px; background: var(--bin-bg); color: var(--bin-fg);
     font: 400 15px/1.47 -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Helvetica Neue', system-ui, sans-serif; letter-spacing: -0.01em;
     box-shadow: 0 30px 80px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.08); text-shadow: none;
@@ -1080,6 +1080,22 @@ body:has(.reader[data-rtheme='night']) .ql {
 }
 .reader[data-rtheme='night'] .rd-bin { --bin-bg: #1d1d1f; --bin-fg: #f5f5f7; --bin-dim: #a1a1a6; --bin-soft: #2c2c2e; --bin-line: rgba(255, 255, 255, 0.1); --bin-blue: #0071e3; --bin-blue-hover: #0a84ff; --bin-link: #2997ff; }
 @keyframes rd-bin-fade { from { opacity: 0; } }
+/* until every file's preview is ready the box stays hidden (still loading them) and a loader shows; then it appears */
+.rd-bin[data-loading] { position: absolute; visibility: hidden; pointer-events: none; animation: none; }
+.rd-bin-loading {
+    --bin-bg: #ffffff; --bin-fg: #1d1d1f; --bin-dim: #6e6e73; --bin-soft: #e8e8ed; --bin-blue: #0071e3;
+    display: grid; justify-items: center; gap: 6px; width: min(320px, 100%); box-sizing: border-box; padding: 32px 28px 28px; border-radius: 24px;
+    background: var(--bin-bg); color: var(--bin-fg); text-align: center; text-shadow: none;
+    font: 400 15px/1.47 -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Helvetica Neue', system-ui, sans-serif; letter-spacing: -0.01em;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.08); animation: rd-bin-pop 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.reader[data-rtheme='night'] .rd-bin-loading { --bin-bg: #1d1d1f; --bin-fg: #f5f5f7; --bin-dim: #a1a1a6; --bin-soft: #3a3a3c; --bin-blue: #0a84ff; }
+.rd-bin-spin { position: relative; display: block; width: 28px; height: 28px; margin-bottom: 12px; } /* the wheel centres itself in this box */
+.rd-bin-loading-h { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; }
+.rd-bin-loading-sub { margin: 0; font-size: 14px; color: var(--bin-dim); font-variant-numeric: tabular-nums; }
+.rd-bin-bar { width: 100%; height: 4px; margin-top: 12px; border-radius: 999px; background: var(--bin-soft); overflow: hidden; }
+.rd-bin-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--bin-blue); transition: width 0.3s ease; }
+@media (prefers-reduced-motion: reduce) { .rd-bin-loading { animation: none; } }
 @keyframes rd-bin-pop { from { opacity: 0; transform: scale(0.97) translateY(12px); } }
 @media (prefers-reduced-motion: reduce) { .rd-bin-backdrop, .rd-bin { animation: none; } }
 
@@ -1099,21 +1115,26 @@ body:has(.reader[data-rtheme='night']) .ql {
 
 .rd-bin-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); align-items: start; gap: 22px 18px; padding: 22px; min-height: 180px; border-radius: 20px; background: var(--bin-soft); transition: box-shadow 0.2s; }
 .rd-bin[data-over] .rd-bin-list { box-shadow: inset 0 0 0 2px var(--bin-blue); }
-.rd-bin-clip { position: relative; display: grid; gap: 2px; cursor: grab; border-radius: 16px; outline: none; transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s; }
-.rd-bin-clip:hover { transform: translateY(-3px); }
+.rd-bin-clip { position: relative; display: grid; gap: 2px; cursor: grab; border-radius: 16px; outline: none; }
 .rd-bin-clip:active { cursor: grabbing; }
 .rd-bin-clip:focus-visible .rd-bin-thumb { box-shadow: 0 0 0 3px var(--bin-blue); }
-.rd-bin-clip[data-dragging] { opacity: 0.3; transform: scale(0.96); }
-.rd-bin-thumb { position: relative; aspect-ratio: 3 / 4; margin-bottom: 10px; border-radius: 14px; overflow: hidden; display: grid; place-items: center; background: var(--bin-bg); color: var(--bin-dim); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.07); transition: box-shadow 0.35s; }
-.rd-bin-clip:hover .rd-bin-thumb { box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06), 0 16px 36px rgba(0, 0, 0, 0.12); }
-.rd-bin-clip[data-kind='pdf'] .rd-bin-thumb { color: #e30000; background: linear-gradient(180deg, var(--bin-bg) 0%, color-mix(in srgb, #ff3b30 7%, var(--bin-bg)) 100%); }
-.rd-bin-clip[data-kind='code'] .rd-bin-thumb { color: var(--bin-blue); background: linear-gradient(180deg, var(--bin-bg) 0%, color-mix(in srgb, #0071e3 8%, var(--bin-bg)) 100%); }
-.rd-bin-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
-.rd-bin-no { position: absolute; left: 10px; top: 10px; min-width: 24px; height: 24px; padding: 0 7px; box-sizing: border-box; display: grid; place-items: center; font-size: 12px; font-weight: 600; border-radius: 999px; background: var(--bin-fg); color: var(--bin-bg); font-variant-numeric: tabular-nums; }
-.rd-bin-x { all: unset; position: absolute; right: 8px; top: 8px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: #fff; cursor: pointer; opacity: 0; transform: scale(0.85); transition: opacity 0.2s, transform 0.2s; }
-.rd-bin-clip:hover .rd-bin-x, .rd-bin-clip:focus-within .rd-bin-x { opacity: 1; transform: none; }
-.rd-bin-x:focus-visible { opacity: 1; transform: none; outline: 2px solid var(--bin-blue); }
-@media (hover: none) { .rd-bin-x { opacity: 1; transform: none; } }
+.rd-bin-clip[data-dragging] { opacity: 0.3; }
+.rd-bin-thumb { position: relative; aspect-ratio: 1; margin-bottom: 10px; border-radius: 14px; overflow: hidden; display: grid; place-items: center; background: var(--bin-bg); color: var(--bin-dim); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
+.rd-bin-clip[data-kind='pdf'] .rd-bin-thumb { color: #e30000; }
+.rd-bin-clip[data-kind='code'] .rd-bin-thumb { color: var(--bin-blue); }
+/* the file's own picture, like Finder: a small sheet in the middle of the tile, in the file's own shape */
+.rd-bin-sheetbox { position: absolute; inset: 20%; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.rd-bin-sheet { position: relative; display: block; height: 100%; max-width: 100%; overflow: hidden; border-radius: 3px; background: #fff; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.18); }
+.rd-bin-sheet[data-wide] { width: 100%; height: auto; max-height: 100%; }
+.rd-bin-sheet img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* documents: the folded top-right corner of Finder's previews */
+.rd-bin-sheet[data-doc]::after { content: ''; position: absolute; top: 0; right: 0; width: 22%; max-width: 18px; aspect-ratio: 1; background: linear-gradient(to bottom left, var(--bin-bg) 50%, #e4e4e6 50%); box-shadow: -1px 1px 2px rgba(0, 0, 0, 0.14); border-bottom-left-radius: 2px; }
+.rd-bin-text { box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: 6px; overflow: hidden; color: #1d1d1f; background: #fff; font: 4px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; text-align: left; }
+.rd-bin-no { position: absolute; z-index: 1; left: 8px; top: 8px; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; display: grid; place-items: center; font-size: 12px; font-weight: 600; border-radius: 999px; background: var(--bin-fg); color: var(--bin-bg); font-variant-numeric: tabular-nums; }
+.rd-bin-x { all: unset; position: absolute; z-index: 1; right: 8px; top: 8px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: #fff; cursor: pointer; opacity: 0; }
+.rd-bin-clip:hover .rd-bin-x, .rd-bin-clip:focus-within .rd-bin-x { opacity: 1; }
+.rd-bin-x:focus-visible { opacity: 1; outline: 2px solid var(--bin-blue); }
+@media (hover: none) { .rd-bin-x { opacity: 1; } }
 .rd-bin-name { font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--bin-fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
 .rd-bin-size { font-size: 12px; color: var(--bin-dim); font-variant-numeric: tabular-nums; }
 .rd-bin-clip[data-gap]::after { content: ''; position: absolute; top: 0; height: calc(100% - 8px); width: 3px; border-radius: 2px; background: var(--bin-blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bin-blue) 22%, transparent); pointer-events: none; }
