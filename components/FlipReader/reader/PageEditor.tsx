@@ -70,6 +70,7 @@ import { sessionManager } from '@/lib/session/composition';
 import { RichDocument, defaultMeta } from '@/lib/editor/model/RichDocument';
 import { pageToDocHtml } from '@/lib/flipreader/pageToDoc';
 import { elementToPageImages } from '@/lib/flipreader/domToImage';
+import { blockHtml } from '@/lib/flipreader/docToBook';
 import { codeFileToPages, codeLines } from '@/lib/flipreader/codePages';
 import { MediconnectSpinner } from '@/components/ui/loaders/MediconnectSpinner';
 
@@ -1375,7 +1376,20 @@ export function PageEditor({ item, onApply, onCancel, pageNo, pageCount, onGo, o
         const bg = '#ffffff'; // the sheets are white paper
         // the pages are made in the book's own page shape, so they fill the book's pages edge to edge
         const sheets = { height: pageEl.offsetWidth * docAspect, gap: DOC_SHEET_GAP, count: Number(pageEl.style.getPropertyValue('--pe-pages')) || 1 };
-        const [src, ...more] = await elementToPageImages(pageEl, base.w, Math.round(base.w * docAspect), bg, pageNo ? `Page ${pageNo} document` : 'Page document', sheets);
+        const perPage: number[][] = [];
+        const made = await elementToPageImages(pageEl, base.w, Math.round(base.w * docAspect), bg, pageNo ? `Page ${pageNo} document` : 'Page document', sheets, perPage);
+        // each page keeps the text that is on it (for the Word / HTML / Markdown / text exports)
+        try {
+            const blocks = Array.from(pageEl.querySelectorAll(':scope .sr-surface > *'));
+            const htmlOf = await Promise.all(blocks.map((b) => blockHtml(b)));
+            made.forEach((m, i) => {
+                const html = (perPage[i] ?? []).map((j) => htmlOf[j] ?? '').join('');
+                if (html) m.docHtml = html;
+            });
+        } catch {
+            /* the pictures are what matters; the text is extra */
+        }
+        const [src, ...more] = made;
         docExtra.current = more;
         if (more.length) setMessage(`The document runs to ${more.length + 1} pages: the other ${more.length === 1 ? 'page is' : `${more.length} pages are`} added after this one when you apply.`);
         if (onReplacePage) {

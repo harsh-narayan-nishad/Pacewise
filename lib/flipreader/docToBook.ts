@@ -21,7 +21,7 @@ async function toDataUrl(url: string): Promise<string> {
  * serializer): a code block becomes <pre data-lang><code>, editing marks are dropped, and pictures are kept as
  * data URLs so the page can be opened again on its own.
  */
-async function blockHtml(block: Element): Promise<string> {
+export async function blockHtml(block: Element): Promise<string> {
     const clone = block.cloneNode(true) as HTMLElement;
     const holder = document.createElement('div');
     holder.appendChild(clone);

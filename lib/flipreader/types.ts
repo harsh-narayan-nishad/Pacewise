@@ -43,6 +43,9 @@ export interface ImageSource {
     /** a blank page added from the pages strip ("Blank page"): it stays blank; a document written while it is the
      *  current page starts on the page after it instead of replacing it */
     spacer?: boolean;
+    /** the document text on this page (a page written in the page editor's document mode), as HTML: used by the
+     *  Word / HTML / Markdown / text exports so the text stays text */
+    docHtml?: string;
 }
 
 /** The document content of one book page (see lib/flipreader/docToBook.ts). */

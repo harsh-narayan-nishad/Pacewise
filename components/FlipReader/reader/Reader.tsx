@@ -8,7 +8,8 @@ import { ChevronsLeft, ChevronsRight, EyeOff, FileText, FolderOpen, LayoutGrid, 
 import HTMLFlipBook, { FlipBookHandle, HoldData, IFlipEvent, LayoutMode, TapData } from '@/components/FlipReader/flip-book';
 import { CoverDesign, defaultDesign, loadDesign, saveDesign } from '@/lib/flipreader/cover';
 import { HoldFlipper, HoldHud, SkipHud, TapSkipper } from '@/lib/flipreader/gestures';
-import { downloadBlob, exportMergedPdf } from '@/lib/flipreader/exportpdf';
+import { downloadBlob, exportMergedPdf, exportPageImages } from '@/lib/flipreader/exportpdf';
+import { exportDocument } from '@/lib/flipreader/exportdoc';
 import { takePendingFiles } from '@/lib/flipreader/handoff';
 import { loadSavedBook, saveBook } from '@/lib/flipreader/bookStore';
 import { sessionManager } from '@/lib/session/composition';
@@ -27,6 +28,7 @@ import { PageEditor } from './PageEditor';
 import { Island, ShowBar, ThemeChoice } from './Island';
 import { InsertMode, PagesTray } from './PagesTray';
 import { MediaBin, MediaBinHandle } from './MediaBin';
+import { ExportChoice, ExportSheet } from './ExportSheet';
 import { HiddenPage, HighlightTarget, ImagePage, PdfPage, TextPage } from './pages';
 import { SearchPanel } from './SearchPanel';
 import { ScrollReader, ScrollReaderHandle } from './ScrollReader';
@@ -945,30 +947,58 @@ export default function Reader() {
         }
     };
 
-    /** Download: when the book has covers, first ask whether they go into the PDF too */
-    const [coverAsk, setCoverAsk] = useState(false);
+    /** Download: the export sheet asks for the file name, the format (PDF by default) and, with covers, whether to include them */
+    const [exportAsk, setExportAsk] = useState(false);
+    /** the export runs inside the sheet: its progress, and whether the file is done (downloading) */
+    const [exportProg, setExportProg] = useState<{ done: number; total: number } | null>(null);
+    const [exportDone, setExportDone] = useState(false);
+    /** the made file's real size and name, shown when the export is done */
+    const [exportResult, setExportResult] = useState<{ size: number; name: string } | null>(null);
+    /** Stop / Esc while exporting: the next progress step ends the export */
+    const exportStop = useRef(false);
     const pageExport = async () => {
         const cur = docRef.current;
         if (!cur || cur.kind !== 'pages') return;
-        if (covers) {
-            setCoverAsk(true);
-            return;
-        }
-        await exportBook(false);
+        exportStop.current = false;
+        setExportProg(null);
+        setExportDone(false);
+        setExportAsk(true);
     };
-    const exportBook = async (withCovers: boolean) => {
-        setCoverAsk(false);
+    const closeExport = () => {
+        exportStop.current = true; // stops an export that is still running
+        setExportAsk(false);
+        setExportProg(null);
+        setExportDone(false);
+    };
+    const exportBook = async ({ name, format, quality, covers: withCovers }: ExportChoice) => {
         const cur = docRef.current;
         if (!cur || cur.kind !== 'pages') return;
-        setExporting({ done: 0, total: cur.items.length });
+        exportStop.current = false;
+        setExportDone(false);
+        setExportResult(null);
+        setExportProg({ done: 0, total: cur.items.filter((it) => !it.hidden).length + (withCovers ? 2 : 0) });
         try {
             const coverPics = withCovers ? await coverPictures(design, cur.ratio || 1.414) : undefined;
-            const blob = await exportMergedPdf(cur, (done, total) => setExporting({ done, total }), coverPics);
-            downloadBlob(blob, `${cur.title}.pdf`);
+            const progress = (done: number, total: number) => {
+                if (exportStop.current) throw new Error('stopped');
+                setExportProg({ done, total });
+            };
+            const { blob, ext } =
+                format === 'pdf'
+                    ? { blob: await exportMergedPdf(cur, progress, coverPics, quality), ext: 'pdf' }
+                    : format === 'png' || format === 'jpeg'
+                      ? { blob: await exportPageImages(cur, format, name, progress, coverPics, quality), ext: 'zip' }
+                      : await exportDocument(cur, format, name, progress, coverPics, quality);
+            if (exportStop.current) return;
+            downloadBlob(blob, `${name}.${ext}`);
+            setExportResult({ size: blob.size, name: `${name}.${ext}` });
+            setExportProg(null);
+            setExportDone(true);
         } catch (e) {
-            setError(e instanceof Error ? e.message : 'Could not build the PDF.');
-        } finally {
-            setExporting(null);
+            if (exportStop.current) return; // stopped by the reader
+            setExportAsk(false);
+            setExportProg(null);
+            setError(e instanceof Error ? e.message : format === 'pdf' ? 'Could not build the PDF.' : format === 'png' || format === 'jpeg' ? 'Could not build the pictures.' : 'Could not build the document.');
         }
     };
 
@@ -1650,30 +1680,24 @@ export default function Reader() {
                 <CoverEditor design={design} onChange={patchDesign} onReset={resetDesign} onClose={() => setEditing(false)} />
             )}
 
-            {coverAsk && (
-                <div
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label="Include the covers?"
-                    onPointerDown={(e) => e.target === e.currentTarget && setCoverAsk(false)}
-                    style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'grid', placeItems: 'center', background: 'rgba(0, 0, 0, 0.45)' }}
-                >
-                    <div style={{ width: 'min(92vw, 380px)', padding: 24, borderRadius: 20, background: '#1c1d20', color: '#f2f2f4', boxShadow: '0 12px 40px rgba(0, 0, 0, 0.45)' }}>
-                        <p style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 600 }}>Include the covers?</p>
-                        <p style={{ margin: '0 0 20px', fontSize: 14, opacity: 0.7 }}>Put the front cover first and the back cover last in the downloaded PDF.</p>
-                        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                            <button type="button" className="rd-btn rd-wide" onClick={() => setCoverAsk(false)}>
-                                Cancel
-                            </button>
-                            <button type="button" className="rd-btn rd-wide" onClick={() => void exportBook(false)}>
-                                Without covers
-                            </button>
-                            <button type="button" className="rd-btn rd-wide rd-accent" autoFocus onClick={() => void exportBook(true)}>
-                                Include covers
-                            </button>
-                        </div>
-                    </div>
-                </div>
+            {exportAsk && pagesDoc && (
+                <ExportSheet
+                    doc={pagesDoc}
+                    defaultName={pagesDoc.title}
+                    pageCount={pagesDoc.items.filter((it) => !it.hidden).length}
+                    hasCovers={covers}
+                    progress={exportProg}
+                    finished={exportDone}
+                    result={exportResult}
+                    onCancel={closeExport}
+                    onDismiss={() => {
+                        exportStop.current = true; // stops an export that is still running
+                        setExportProg(null);
+                        setExportDone(false);
+                        setExportResult(null);
+                    }}
+                    onExport={(choice) => void exportBook(choice)}
+                />
             )}
 
             <div className="rd-comfort" aria-hidden="true" style={{ backgroundColor: comfortActive ? warm : 'rgba(255, 255, 255, 0)' }} />

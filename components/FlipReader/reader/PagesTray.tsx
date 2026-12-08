@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Copy, FilePlus2, ImagePlus, Layers, SlidersHorizontal, Trash2, Wand2, X } from 'lucide-react';
 
 import LiquidGlass from '@/components/FlipReader/ui/LiquidGlass';
 import { ACCEPT_PAGES } from '@/lib/flipreader/loaders';
@@ -309,24 +309,26 @@ export function PagesTray(p: Props) {
 
                     <div className="rd-tray-tools" role="toolbar" aria-label="Selected page">
                         <button type="button" className="rd-btn rd-wide rd-accent" onClick={p.onAnnotate} disabled={!item} title="Place pictures and text on this page, and move, resize or turn them">
-                            Add to page
+                            <Layers size={15} strokeWidth={1.9} aria-hidden="true" /> Add to page
                         </button>
                         <button type="button" className="rd-btn rd-wide" onClick={p.onEdit} disabled={item?.type !== 'image'} title="Crop, rotate, adjust colours">
-                            Edit image
+                            <SlidersHorizontal size={15} strokeWidth={1.9} aria-hidden="true" /> Edit image
                         </button>
                         {item?.type === 'pdf' && (
                             <button type="button" className="rd-btn rd-wide" onClick={p.onConvert} title="Turn this PDF page into a picture you can crop and adjust (its text is no longer searchable)">
-                                Make editable
+                                <Wand2 size={15} strokeWidth={1.9} aria-hidden="true" /> Make editable
                             </button>
                         )}
+                        <span className="rd-tsep" aria-hidden="true" />
                         <button type="button" className="rd-btn rd-wide" onClick={() => p.onMove(-1)} disabled={!item || p.selected === 0} aria-label="Move page earlier">
-                            <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" /> Move
+                            <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" /> Move
                         </button>
                         <button type="button" className="rd-btn rd-wide" onClick={() => p.onMove(1)} disabled={!item || p.selected >= count - 1} aria-label="Move page later">
-                            Move <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
+                            Move <ArrowRight size={15} strokeWidth={1.9} aria-hidden="true" />
                         </button>
+                        <span className="rd-tsep" aria-hidden="true" />
                         <button type="button" className="rd-btn rd-wide" onClick={p.onDuplicate} disabled={!item}>
-                            Duplicate
+                            <Copy size={15} strokeWidth={1.9} aria-hidden="true" /> Duplicate
                         </button>
                         <button
                             type="button"
@@ -340,7 +342,7 @@ export function PagesTray(p: Props) {
                             disabled={!item}
                             aria-label={deleteCount > 1 ? `Delete ${deleteCount} pages` : 'Delete this page'}
                         >
-                            {deleteCount > 1 ? `Delete ${deleteCount}` : 'Delete'}
+                            <Trash2 size={15} strokeWidth={1.9} aria-hidden="true" /> {deleteCount > 1 ? `Delete ${deleteCount}` : 'Delete'}
                         </button>
                         <button
                             type="button"
@@ -368,12 +370,13 @@ export function PagesTray(p: Props) {
                                 </button>
                             ))}
                         </div>
+                        <span className="rd-tsep" aria-hidden="true" />
                         <button type="button" className="rd-btn rd-wide rd-accent" onClick={() => fileRef.current?.click()}>
-                            Choose files…
+                            <ImagePlus size={15} strokeWidth={1.9} aria-hidden="true" /> Choose files…
                         </button>
                         {p.onAddBlank && (
                             <button type="button" className="rd-btn rd-wide" onClick={p.onAddBlank} title="Add a blank white page">
-                                Blank page
+                                <FilePlus2 size={15} strokeWidth={1.9} aria-hidden="true" /> Blank page
                             </button>
                         )}
                         <input
