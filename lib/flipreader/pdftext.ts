@@ -8,6 +8,31 @@ export interface RawItem {
     transform?: number[];
     width?: number;
     height?: number;
+    fontName?: string;
+}
+
+/** pdf.js text styles (content.styles): the font family of every fontName */
+export type TextStyles = Record<string, { fontFamily?: string } | undefined>;
+
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+/**
+ * Where inside an item a character starts, as a share of the item's width: measured with the item's font family
+ * (letters are not all the same width), so the highlight sits exactly on the match. Falls back to counting letters.
+ */
+function shareOf(str: string, at: number, family: string | undefined): number {
+    if (at <= 0) return 0;
+    if (at >= str.length) return 1;
+    if (measureCtx === undefined) {
+        try {
+            measureCtx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
+        } catch {
+            measureCtx = null;
+        }
+    }
+    if (!measureCtx) return at / str.length;
+    measureCtx.font = `100px ${family || 'sans-serif'}`;
+    const all = measureCtx.measureText(str).width;
+    return all > 0 ? measureCtx.measureText(str.slice(0, at)).width / all : at / str.length;
 }
 
 export interface CharRef {
@@ -104,7 +129,8 @@ export function rectsForRange(
     start: number,
     end: number,
     viewportTransform: number[],
-    viewportScale: number
+    viewportScale: number,
+    styles?: TextStyles
 ): Rect[] {
     const spans = new Map<number, { from: number; to: number }>();
     for (let k = start; k < end && k < map.length; k++) {
@@ -120,7 +146,6 @@ export function rectsForRange(
     spans.forEach((span, idx) => {
         const it = items[idx];
         if (!it.transform || !it.str) return;
-        const len = it.str.length;
         const tx = mul(viewportTransform, it.transform);
         const widthPx = (it.width ?? 0) * viewportScale;
         const fontPx = Math.hypot(tx[2], tx[3]) || (it.height ?? 10) * viewportScale;
@@ -130,8 +155,9 @@ export function rectsForRange(
         const vx = (tx[2] / (fontPx || 1)) * fontPx;
         const vy = (tx[3] / (fontPx || 1)) * fontPx;
 
-        const a = (span.from / len) * widthPx;
-        const b = (span.to / len) * widthPx;
+        const family = it.fontName ? styles?.[it.fontName]?.fontFamily : undefined;
+        const a = shareOf(it.str, span.from, family) * widthPx;
+        const b = shareOf(it.str, span.to, family) * widthPx;
         const p0 = { x: tx[4] + dx * a, y: tx[5] + dy * a };
         const p1 = { x: tx[4] + dx * b, y: tx[5] + dy * b };
         const xs = [p0.x, p1.x, p0.x + vx, p1.x + vx];

@@ -8,7 +8,7 @@ import { MediconnectSpinner } from '@/components/ui/loaders/MediconnectSpinner';
 
 import { useFlipPageSize } from '@/components/FlipReader/flip-book';
 import { getBitmap, renderEdit } from '@/lib/flipreader/imageops';
-import { findOccurrence, normalizeItems, RawItem, rectsForRange } from '@/lib/flipreader/pdftext';
+import { findOccurrence, normalizeItems, RawItem, rectsForRange, TextStyles } from '@/lib/flipreader/pdftext';
 import { H_STYLE, PAGE_STYLE, P_STYLE } from '@/lib/flipreader/paginate';
 import { ImageItem, Overlay, TEXT_PAGE, TextPageData } from '@/lib/flipreader/types';
 
@@ -138,7 +138,7 @@ export const PdfPage = memo(function PdfPage({
                 setRects([]);
                 return;
             }
-            const found = rectsForRange(items, map, at, at + highlight.q.length, i.transform, i.scale);
+            const found = rectsForRange(items, map, at, at + highlight.q.length, i.transform, i.scale, content.styles as TextStyles);
             setRects(found.map((r) => ({ x: r.x / i.cssScale, y: r.y / i.cssScale, w: r.w / i.cssScale, h: r.h / i.cssScale })));
         })().catch(() => {
             if (!cancelled) setRects([]);
@@ -173,6 +173,7 @@ export const PdfPage = memo(function PdfPage({
                     <div
                         key={`${highlight?.token}-${k}`}
                         className="rd-hl"
+                        data-token={highlight?.token}
                         data-night={dark}
                         style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
                     />
@@ -222,7 +223,7 @@ export const TextPage = memo(function TextPage({
         return m ? (
             <>
                 {m[0]}
-                <mark key={highlight?.token} className="rd-hl-text" data-night={night}>
+                <mark key={highlight?.token} className="rd-hl-text" data-token={highlight?.token} data-night={night}>
                     {m[1]}
                 </mark>
                 {m[2]}

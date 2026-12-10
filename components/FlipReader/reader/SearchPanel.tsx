@@ -20,6 +20,9 @@ interface Props {
     onClose: () => void;
 }
 
+/** where the panel was dragged to (kept while the reader is open, so it reopens there) */
+let savedOffset = { x: 0, y: 0 };
+
 const EMPTY: SearchResult = { hits: [], mode: 'phrase', pagesMatched: 0, truncated: false };
 
 /**
@@ -73,17 +76,38 @@ export function SearchPanel({ index, progress, query, onQuery, onOpenHit, onClos
 
     const open = (hit: Hit | undefined) => hit && onOpenHit(hit);
 
+    // Up / Down choose a result and Enter opens it, wherever the focus is (the input, a result, or the page
+    // after a click), before the reader can use those keys to turn pages
+    const keysRef = useRef({ hits: result.hits, sel, open });
+    keysRef.current = { hits: result.hits, sel, open };
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') return;
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            const t = e.target as HTMLElement | null;
+            const inPanel = !!t && !!rootRef.current?.contains(t);
+            // typing somewhere else (another field) keeps its own keys
+            if (!inPanel && t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+            // Enter on a focused button in the panel (Clear) does what the button says
+            if (e.key === 'Enter' && inPanel && t?.tagName === 'BUTTON') return;
+            const { hits, sel: cur, open: go } = keysRef.current;
+            if (!hits.length) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if (e.key === 'ArrowDown') setSel(Math.min(hits.length - 1, cur + 1));
+            else if (e.key === 'ArrowUp') setSel(Math.max(0, cur - 1));
+            else if (!e.repeat) {
+                const li = listRef.current?.querySelector<HTMLElement>(`#rd-hit-${cur}`);
+                if (li) li.click(); // the same as clicking the chosen result
+                else go(hits[cur]);
+            }
+        };
+        window.addEventListener('keydown', onKey, true);
+        return () => window.removeEventListener('keydown', onKey, true);
+    }, []);
+
     const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-        if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            setSel((s) => Math.min(result.hits.length - 1, s + 1));
-        } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setSel((s) => Math.max(0, s - 1));
-        } else if (e.key === 'Enter') {
-            e.preventDefault();
-            open(result.hits[sel]);
-        } else if (e.key === 'Escape') {
+        if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
             onClose();
@@ -104,10 +128,61 @@ export function SearchPanel({ index, progress, query, onQuery, onOpenHit, onClos
         return () => document.removeEventListener('pointerdown', onDown, true);
     }, []);
 
+    // drag the panel anywhere: by its grabber or any empty part of it (not the field, buttons or results)
+    const [offset, setOffset] = useState(savedOffset);
+    const [dragging, setDragging] = useState(false);
+    const dragRef = useRef<{ id: number; x: number; y: number; ox: number; oy: number; box: DOMRect; area: DOMRect } | null>(null);
+    const onDragStart = (e: React.PointerEvent) => {
+        if (e.button !== 0) return;
+        const t = e.target as HTMLElement;
+        if (t.closest('input, button, .rd-results, a')) return;
+        const root = rootRef.current;
+        const area = (root?.offsetParent as HTMLElement | null)?.getBoundingClientRect();
+        if (!root || !area) return;
+        e.preventDefault();
+        dragRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y, box: root.getBoundingClientRect(), area };
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        setDragging(true);
+    };
+    const onDragMove = (e: React.PointerEvent) => {
+        const d = dragRef.current;
+        if (!d || d.id !== e.pointerId) return;
+        // keep it on screen: at least 48px of the panel stays inside the reader
+        const keep = 48;
+        const dx = Math.max(d.area.left - d.box.right + keep, Math.min(d.area.right - d.box.left - keep, e.clientX - d.x));
+        const dy = Math.max(d.area.top - d.box.top, Math.min(d.area.bottom - d.box.top - keep, e.clientY - d.y));
+        const next = { x: d.ox + dx, y: d.oy + dy };
+        savedOffset = next;
+        setOffset(next);
+    };
+    const onDragEnd = (e: React.PointerEvent) => {
+        if (dragRef.current?.id !== e.pointerId) return;
+        dragRef.current = null;
+        setDragging(false);
+    };
+
     return (
-        <div ref={rootRef} className="rd-search" role="search" aria-label="Search in book">
+        <div
+            ref={rootRef}
+            className="rd-search"
+            role="search"
+            aria-label="Search in book"
+            data-dragging={dragging || undefined}
+            style={offset.x || offset.y ? { transform: `translate(calc(-50% + ${offset.x}px), ${offset.y}px)` } : undefined}
+            onPointerDown={onDragStart}
+            onPointerMove={onDragMove}
+            onPointerUp={onDragEnd}
+            onPointerCancel={onDragEnd}
+            onDoubleClick={(e) => {
+                // double-click the grabber: back to the top centre
+                if (!(e.target as HTMLElement).closest('.rd-search-grab')) return;
+                savedOffset = { x: 0, y: 0 };
+                setOffset(savedOffset);
+            }}
+        >
           <LiquidGlass width="100%" height="auto" radius={26} blur={6}>
            <div className="rd-search-body">
+            <span className="rd-search-grab" aria-hidden="true" title="Drag to move · double-click to put back" />
             <div className="rd-search-row">
                 <input
                     ref={inputRef}

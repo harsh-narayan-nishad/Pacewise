@@ -49,6 +49,30 @@ export function useZoom(boxRef: RefObject<HTMLDivElement | null>, targetRef: Ref
         [boxRef, write]
     );
 
+    /**
+     * While zoomed in: glide the view so the screen point (px, py) comes to (tx, ty) — by default the middle of the
+     * box (e.g. a search match). Never pans past the page's edges.
+     */
+    const panTo = useCallback(
+        (px: number, py: number, tx?: number, ty?: number) => {
+            const box = boxRef.current;
+            const el = targetRef.current;
+            const z = cur.current;
+            if (!box || !el || z.s <= 1.01) return;
+            const r = box.getBoundingClientRect();
+            const mx = ((z.s - 1) * r.width) / 2;
+            const my = ((z.s - 1) * r.height) / 2;
+            z.x = clamp(z.x + ((tx ?? r.left + r.width / 2) - px), -mx, mx);
+            z.y = clamp(z.y + ((ty ?? r.top + r.height / 2) - py), -my, my);
+            el.style.transition = 'transform 0.38s cubic-bezier(0.22, 1, 0.36, 1)';
+            write();
+            window.setTimeout(() => {
+                if (el.style.transition.startsWith('transform 0.38s')) el.style.transition = '';
+            }, 420);
+        },
+        [boxRef, targetRef, write]
+    );
+
     const reset = useCallback(() => {
         cur.current = { s: 1, x: 0, y: 0 };
         write();
@@ -213,5 +237,5 @@ export function useZoom(boxRef: RefObject<HTMLDivElement | null>, targetRef: Ref
         };
     }, [boxRef, write]);
 
-    return { scale, reset, zoomBy };
+    return { scale, reset, zoomBy, panTo };
 }

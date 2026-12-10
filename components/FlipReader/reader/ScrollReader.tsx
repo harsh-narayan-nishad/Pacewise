@@ -7,6 +7,11 @@ import { FlipPageSizeProvider } from '@/components/FlipReader/flip-book';
 export interface ScrollReaderHandle {
     /** brings page `i` (0-based, pages of the file only) into view */
     scrollToPage: (i: number, smooth?: boolean) => void;
+    /**
+     * Scrolls straight to a point inside page `i` (px from the page's top-left), putting it at (tx, ty) in the view
+     * (default: the middle) — one move, never via the page's top. Smooth when near, a jump when far.
+     */
+    scrollToPoint: (i: number, x: number, y: number, tx?: number, ty?: number) => void;
 }
 
 interface Props {
@@ -23,6 +28,8 @@ interface Props {
     renderPage: (i: number, active: boolean) => React.ReactNode;
     /** the page most in view changed */
     onPage: (i: number) => void;
+    /** a page to draw even when it is far from the view (a search match's page, so it can be measured first) */
+    keep?: number | null;
 }
 
 const GAP = 16;
@@ -32,7 +39,7 @@ const PAD = 24;
  * Continuous reader, like a PDF in Preview: every page one after another, scrolled instead of flipped.
  * Only the pages near the view are drawn.
  */
-export const ScrollReader = forwardRef<ScrollReaderHandle, Props>(function ScrollReader({ count, ratio, box, horizontal, night, current, renderPage, onPage }, ref) {
+export const ScrollReader = forwardRef<ScrollReaderHandle, Props>(function ScrollReader({ count, ratio, box, horizontal, night, current, renderPage, onPage, keep = null }, ref) {
     const scrollRef = useRef<HTMLDivElement>(null);
     const [near, setNear] = useState<{ a: number; b: number }>({ a: 0, b: 2 });
     const onPageRef = useRef(onPage);
@@ -63,7 +70,22 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, Props>(function Scrol
         const at = PAD + Math.max(0, Math.min(count - 1, i)) * step;
         el.scrollTo(horizontal ? { left: at - PAD, behavior: smooth ? 'smooth' : 'auto' } : { top: at - PAD, behavior: smooth ? 'smooth' : 'auto' });
     };
-    useImperativeHandle(ref, () => ({ scrollToPage }));
+    const scrollToPoint = (i: number, x: number, y: number, tx?: number, ty?: number) => {
+        const el = scrollRef.current;
+        if (!el) return;
+        const page = Math.max(0, Math.min(count - 1, i));
+        const size = horizontal ? el.clientWidth : el.clientHeight;
+        const length = PAD * 2 + count * step - GAP;
+        const shift = horizontal ? Math.max(0, (size - length) / 2) : 0;
+        const along = PAD + page * step + (horizontal ? x : y) + shift; // the point, from the start of the track
+        const goal = along - (horizontal ? tx ?? el.clientWidth / 2 : ty ?? el.clientHeight / 2);
+        const max = (horizontal ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight) || 0;
+        const to = Math.max(0, Math.min(max, goal));
+        const from = horizontal ? el.scrollLeft : el.scrollTop;
+        const smooth = Math.abs(to - from) <= size * 3; // a long way: jump, do not scroll through the whole book
+        el.scrollTo(horizontal ? { left: to, behavior: smooth ? 'smooth' : 'auto' } : { top: to, behavior: smooth ? 'smooth' : 'auto' });
+    };
+    useImperativeHandle(ref, () => ({ scrollToPage, scrollToPoint }));
 
     // what is in view: the page under the middle of the view, and the pages to draw
     const measure = () => {
@@ -110,7 +132,7 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, Props>(function Scrol
 
     const pages = [];
     for (let i = 0; i < count; i++) {
-        const active = i >= near.a && i <= near.b;
+        const active = (i >= near.a && i <= near.b) || i === keep;
         pages.push(
             <div key={i} className="rd-scroll-page" data-page={i + 1} style={{ width: W, height: H }}>
                 {active ? renderPage(i, true) : null}

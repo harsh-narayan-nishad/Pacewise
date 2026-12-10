@@ -1463,3 +1463,15 @@ label.rd-exp-group { display: block; }
     .rd-tray-add .rd-seg .rd-btn[data-on='true']:hover:not(:disabled) { background: #fff; color: #1d1d1f; }
     .reader[data-rtheme='night'] .rd-tray-add .rd-seg .rd-btn[data-on='true']:hover:not(:disabled) { background: #636366; color: #fff; }
 }
+
+/* Search panel: drag it anywhere (by the grabber or any empty part); the chosen result is clearly marked */
+.rd-search { cursor: grab; touch-action: none; }
+.rd-search[data-dragging] { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.rd-search[data-dragging] .rd-search-body { pointer-events: none; }
+.rd-search-input, .rd-search .rd-btn, .rd-results { cursor: auto; touch-action: auto; }
+.rd-search .rd-btn, .rd-result { cursor: pointer; }
+.rd-search-grab { justify-self: center; width: 36px; height: 5px; margin: 2px 0 2px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 28%, transparent); }
+.rd-search:hover .rd-search-grab { background: color-mix(in srgb, var(--fg) 42%, transparent); }
+
+/* Search results: a double-click opens the result, it does not select the words in it */
+.rd-result { user-select: none; -webkit-user-select: none; }

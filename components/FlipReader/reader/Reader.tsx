@@ -122,7 +122,7 @@ export default function Reader() {
 
     // pinch zoom (the transform is applied straight to the DOM by the hook)
     const zoomRef = useRef<HTMLDivElement>(null);
-    const { scale: zoomScale, reset: resetZoom, zoomBy } = useZoom(boxRef, zoomRef);
+    const { scale: zoomScale, reset: resetZoom, zoomBy, panTo } = useZoom(boxRef, zoomRef);
     // the round "reset zoom" button shows while you zoom, then fades to clear; a touch or click brings it back for a moment
     const [zoomBtnAwake, setZoomBtnAwake] = useState(false);
     const zoomBtnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -584,10 +584,103 @@ export default function Reader() {
         };
     }, [doc, wantIndex]);
 
+    /**
+     * Brings a search match into view, like Preview / Books: waits for the page turn (or scroll) to finish and the
+     * match to be drawn, then (zoomed in) glides it to the middle of the free part of the screen — not under the
+     * search panel — or (a scrolling view) scrolls just enough to show it there. A newer result cancels an older one.
+     */
+    const revealRun = useRef(0);
+    const zoomScaleRef = useRef(zoomScale);
+    zoomScaleRef.current = zoomScale;
+    const revealHit = (token: number) => {
+        const run = ++revealRun.current;
+        const until = performance.now() + 6000;
+        let last: DOMRect | null = null;
+        let still = 0;
+        const step = () => {
+            if (run !== revealRun.current) return; // a newer result was opened
+            if (performance.now() > until) return;
+            const state = viewRef.current !== 'scroll' ? api()?.getState() : 'read';
+            const flipping = state === 'flipping' || state === 'user_fold';
+            const mark = Array.from(boxRef.current?.querySelectorAll<HTMLElement>(`[data-token="${token}"]`) ?? []).find((m) => m.getBoundingClientRect().width > 0);
+            if (!mark || flipping) {
+                last = null;
+                still = 0;
+                requestAnimationFrame(step);
+                return;
+            }
+            // wait until the match has stopped moving (page turn, smooth scroll and drawing all finished)
+            const r = mark.getBoundingClientRect();
+            if (last && Math.abs(r.left - last.left) < 0.5 && Math.abs(r.top - last.top) < 0.5) still++;
+            else still = 0;
+            last = r;
+            if (still < 4) {
+                requestAnimationFrame(step);
+                return;
+            }
+            bring(mark, r);
+        };
+        requestAnimationFrame(step);
+    };
+    /** the free part of the reader: the whole reader, minus the search panel when it covers one side */
+    const freeArea = () => {
+        const box = boxRef.current?.getBoundingClientRect();
+        if (!box) return null;
+        let { left, right } = box;
+        const panel = boxRef.current?.querySelector('.rd-search')?.getBoundingClientRect();
+        if (panel && panel.width > 0 && panel.right > left && panel.left < right) {
+            // use the wider side next to the panel
+            if (panel.left - left >= right - panel.right) right = Math.max(left + 120, panel.left - 12);
+            else left = Math.min(right - 120, panel.right + 12);
+        }
+        return { left, right, top: box.top, bottom: box.bottom, cx: (left + right) / 2, cy: (box.top + box.bottom) / 2 };
+    };
+    const bring = (mark: HTMLElement, r: DOMRect) => {
+        const area = freeArea();
+        if (!area) return;
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        const shown = r.left >= area.left + 16 && r.right <= area.right - 16 && r.top >= area.top + 24 && r.bottom <= area.bottom - 24;
+        // scroll mode: one move straight to the match, from where it sits on its page
+        const pageEl = viewRef.current === 'scroll' ? mark.closest<HTMLElement>('.rd-scroll-page') : null;
+        const scroller = pageEl?.closest<HTMLElement>('.rd-scroll');
+        if (pageEl && scroller && zoomScaleRef.current <= 1.01) {
+            if (shown) return;
+            const p = pageEl.getBoundingClientRect();
+            const v = scroller.getBoundingClientRect();
+            const i = Number(pageEl.dataset.page) - 1;
+            scrollRef.current?.scrollToPoint(i, cx - p.left, cy - p.top, Math.min(Math.max(area.cx - v.left, 60), v.width - 60), v.height / 2);
+            return;
+        }
+        // zoomed in: glide the match into the free area
+        if (zoomScaleRef.current > 1.01) {
+            if (!shown) panTo(cx, cy, area.cx, area.cy);
+            return;
+        }
+        if (shown) return;
+        // a scrolling view (scroll mode, a long text page): scroll only that area, never the reader's fixed frames
+        let sc: HTMLElement | null = mark.parentElement;
+        while (sc && sc !== boxRef.current) {
+            const cs = getComputedStyle(sc);
+            if (/(auto|scroll)/.test(cs.overflowY + cs.overflowX) && (sc.scrollHeight > sc.clientHeight + 1 || sc.scrollWidth > sc.clientWidth + 1)) break;
+            sc = sc.parentElement;
+        }
+        if (!sc || sc === boxRef.current) return;
+        const v = sc.getBoundingClientRect();
+        const tx = Math.max(v.left, area.left) / 2 + Math.min(v.right, area.right) / 2;
+        const ty = (v.top + v.bottom) / 2;
+        const needX = r.left < Math.max(v.left, area.left) || r.right > Math.min(v.right, area.right);
+        sc.scrollBy({ top: cy - ty, left: needX ? cx - tx : 0, behavior: 'smooth' });
+    };
+
     const openHit = (hit: Hit) => {
         setPlaying(false);
-        setHighlight({ page: hit.page, q: hit.q, occurrence: hit.occurrence, token: ++highlightToken.current });
-        navigate(hit.page + lead);
+        const token = ++highlightToken.current;
+        setHighlight({ page: hit.page, q: hit.q, occurrence: hit.occurrence, token });
+        // scroll mode: no scrolling yet — the match's page is drawn where it is, the match measured, then one move
+        // straight to it (going to the page's top first made the view jump up and then down to the match)
+        if (view !== 'scroll') navigate(hit.page + lead);
+        revealHit(token);
         if (window.innerWidth < 760) setSearchOpen(false); // small screens: get the panel out of the way
     };
 
@@ -1328,6 +1421,7 @@ export default function Reader() {
                         night={night}
                         current={Math.min(Math.max(0, current - lead), Math.max(0, count - 1))}
                         renderPage={renderScrollPage}
+                        keep={highlight ? highlight.page : null}
                         onPage={(i) => {
                             setCurrent(i + lead);
                             setVisible([i + lead]);
