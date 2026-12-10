@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
+import { Search, X } from 'lucide-react';
+
 import LiquidGlass from '@/components/FlipReader/ui/LiquidGlass';
 import { Hit, MIN_QUERY, search, SearchIndex, SearchResult } from '@/lib/flipreader/search';
 
@@ -184,6 +186,8 @@ export function SearchPanel({ index, progress, query, onQuery, onOpenHit, onClos
            <div className="rd-search-body">
             <span className="rd-search-grab" aria-hidden="true" title="Drag to move · double-click to put back" />
             <div className="rd-search-row">
+              <div className="rd-search-field">
+                <Search className="rd-search-icon" size={17} strokeWidth={2} aria-hidden="true" />
                 <input
                     ref={inputRef}
                     type="text"
@@ -205,16 +209,18 @@ export function SearchPanel({ index, progress, query, onQuery, onOpenHit, onClos
                 {query && (
                     <button
                         type="button"
-                        className="rd-btn rd-wide"
+                        className="rd-search-clear"
                         onClick={() => {
                             onQuery('');
                             inputRef.current?.focus();
                         }}
                         aria-label="Clear search"
+                        title="Clear"
                     >
-                        Clear
+                        <X size={11} strokeWidth={3} aria-hidden="true" />
                     </button>
                 )}
+              </div>
                 {/* no close button here: Esc, or the Search button at the top right, closes it */}
             </div>
 
@@ -236,7 +242,9 @@ export function SearchPanel({ index, progress, query, onQuery, onOpenHit, onClos
                             onMouseMove={() => i !== sel && setSel(i)}
                             onClick={() => open(hit)}
                         >
-                            <span className="rd-result-page">p. {hit.page + 1}</span>
+                            <span className="rd-result-page" aria-label={`Page ${hit.page + 1}`}>
+                                {hit.page + 1}
+                            </span>
                             <span className="rd-result-text">
                                 {hit.headCut && '… '}
                                 {hit.before}
@@ -247,6 +255,13 @@ export function SearchPanel({ index, progress, query, onQuery, onOpenHit, onClos
                         </li>
                     ))}
                 </ul>
+            )}
+            {result.hits.length > 0 && (
+                <p className="rd-search-keys" aria-hidden="true">
+                    <span><kbd>↑</kbd><kbd>↓</kbd> choose</span>
+                    <span><kbd>↩</kbd> open</span>
+                    <span><kbd>esc</kbd> close</span>
+                </p>
             )}
            </div>
           </LiquidGlass>

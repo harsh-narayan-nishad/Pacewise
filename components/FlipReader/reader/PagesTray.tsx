@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Copy, FilePlus2, ImagePlus, Layers, SlidersHorizontal, Trash2, Wand2, X } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft, ArrowRight, Copy, CornerDownRight, Minus, Plus, Rows3, FilePlus2, ImagePlus, Layers, SlidersHorizontal, Trash2, Wand2, X } from 'lucide-react';
 
 import LiquidGlass from '@/components/FlipReader/ui/LiquidGlass';
 import { ACCEPT_PAGES } from '@/lib/flipreader/loaders';
@@ -34,11 +35,17 @@ interface Props {
     onDelete: () => void;
     /** delete several pages at once (pages picked together, or dragged out of the strip) */
     onDeleteMany?: (indices: number[]) => void;
+    /** the chosen pages moved to just after page `after` (1-based; 0 = the beginning) */
+    onMoveMany?: (indices: number[], after: number) => void;
     /** a code / text page edited in the preview: drawn again with this text */
     onSaveCode?: (index: number, text: string) => void;
     /** a page edited as a document in the preview: replaced by these pages */
     onSaveDoc?: (index: number, srcs: ImageSource[]) => void;
     onUndo: () => void;
+    /** pages shown across behind the tray, and whether that is the fitted size; − / + change it (null: fit) */
+    stripN?: number;
+    stripFit?: boolean;
+    onStripN?: (n: number | null) => void;
     canUndo: boolean;
     onExport: () => void;
     exporting: { done: number; total: number } | null;
@@ -46,6 +53,23 @@ interface Props {
 }
 
 /** A small picture of a page, drawn only once it scrolls into view. */
+/** "Move to…": a larger picture of the page the chosen pages will go after */
+function MoveTarget({ item }: { item: PageItem }) {
+    const ref = useRef<HTMLCanvasElement>(null);
+    const [ready, setReady] = useState(false);
+    useEffect(() => {
+        const el = ref.current;
+        if (!el) return undefined;
+        let cancelled = false;
+        setReady(false);
+        void drawThumb(item, el, 520, () => cancelled).then(() => !cancelled && setReady(true));
+        return () => {
+            cancelled = true;
+        };
+    }, [item]);
+    return <canvas ref={ref} className="rd-move-canvas" data-ready={ready || undefined} aria-hidden="true" />;
+}
+
 function Thumb({ item }: { item: PageItem }) {
     const ref = useRef<HTMLCanvasElement>(null);
     const [seen, setSeen] = useState(false);
@@ -97,7 +121,8 @@ export function PagesTray(p: Props) {
     const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
     const boxBase = useRef<string[]>([]);
     const startBox = (e: React.PointerEvent<HTMLDivElement>) => {
-        if (e.button !== 0 || (e.target as HTMLElement).closest('.rd-thumb')) return;
+        // from the empty space around the pages, or the space above them (the header), never from a control
+        if (e.button !== 0 || (e.target as HTMLElement).closest('.rd-thumb, button, input, label, a, .rd-zoomer')) return;
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
         boxBase.current = e.shiftKey || e.metaKey || e.ctrlKey ? picked : [];
@@ -118,12 +143,13 @@ export function PagesTray(p: Props) {
             if (rc.right > l && rc.left < r && rc.bottom > t && rc.top < btm && p.doc.items[i]) hit.push(p.doc.items[i].id);
         });
         setPicked(Array.from(new Set([...boxBase.current, ...hit])));
-        // near the strip's ends, it scrolls on so pages further along can be reached
+        // near (or past) the strip's ends, it scrolls on — faster the further out — so pages further along can be reached
         const s = listRef.current;
         if (s) {
             const sr = s.getBoundingClientRect();
-            if (e.clientX > sr.right - 24) s.scrollLeft += 12;
-            else if (e.clientX < sr.left + 24) s.scrollLeft -= 12;
+            const edge = 40;
+            if (e.clientX > sr.right - edge) s.scrollLeft += Math.min(28, 4 + (e.clientX - (sr.right - edge)) / 3);
+            else if (e.clientX < sr.left + edge) s.scrollLeft -= Math.min(28, 4 + (sr.left + edge - e.clientX) / 3);
         }
     };
     const endBox = () => setBox(null);
@@ -172,6 +198,131 @@ export function PagesTray(p: Props) {
     }, [dragFrom, picked, p.doc.items]); // eslint-disable-line react-hooks/exhaustive-deps
     const deleteCount = pickedIdx.length > 1 ? pickedIdx.length : 1;
 
+    /** "Move to…": the chosen pages (or the selected one) go right after the page number typed */
+    const [moveAsk, setMoveAsk] = useState(false);
+    const [moveTo, setMoveTo] = useState('');
+    const moveInput = useRef<HTMLInputElement>(null);
+    const moveBtn = useRef<HTMLButtonElement>(null);
+    /** the box floats above the tray (outside it, so nothing clips it), over its button */
+    const [movePos, setMovePos] = useState<{ left: number; bottom: number } | null>(null);
+    useLayoutEffect(() => {
+        if (!moveAsk) return undefined;
+        const place = () => {
+            const r = moveBtn.current?.getBoundingClientRect();
+            if (!r) return;
+            const width = Math.min(moveSizeRef.current.w, window.innerWidth - 16);
+            setMovePos({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), bottom: window.innerHeight - r.top + 10 });
+        };
+        place();
+        window.addEventListener('resize', place);
+        window.addEventListener('scroll', place, true);
+        return () => {
+            window.removeEventListener('resize', place);
+            window.removeEventListener('scroll', place, true);
+        };
+    }, [moveAsk]);
+    /** the box can be resized (width, and the page preview's height) from its top-right corner; remembered */
+    const MOVE_DEFAULT = { w: 555, h: 583 };
+    const [moveSize, setMoveSize] = useState<{ w: number; h: number }>(() => {
+        try {
+            const v = JSON.parse(localStorage.getItem('reader.moveBox') || 'null') as { w?: number; h?: number } | null;
+            if (v && typeof v.w === 'number' && typeof v.h === 'number') return { w: v.w, h: v.h };
+        } catch {
+            /* nothing saved */
+        }
+        return MOVE_DEFAULT;
+    });
+    const moveSizeRef = useRef(moveSize);
+    moveSizeRef.current = moveSize;
+    const saveMoveSize = (v: { w: number; h: number } | null) => {
+        const next = v ?? MOVE_DEFAULT;
+        setMoveSize(next);
+        try {
+            if (v) localStorage.setItem('reader.moveBox', JSON.stringify(v));
+            else localStorage.removeItem('reader.moveBox');
+        } catch {
+            /* private mode */
+        }
+    };
+    const moveW = Math.max(300, Math.min(moveSize.w, typeof window === 'undefined' ? moveSize.w : window.innerWidth - 16 - (movePos?.left ?? 8) + 8));
+    const moveH = Math.max(140, Math.min(moveSize.h, typeof window === 'undefined' ? moveSize.h : window.innerHeight * 0.7));
+    const startMoveResize = (e: React.PointerEvent<HTMLElement>) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        const x0 = e.clientX;
+        const y0 = e.clientY;
+        const s0 = { w: moveW, h: moveH };
+        const onMove = (ev: PointerEvent) => {
+            // the box grows from its bottom-left: right makes it wider, up makes the preview taller
+            setMoveSize({ w: Math.max(300, Math.min(900, s0.w + ev.clientX - x0)), h: Math.max(140, Math.min(window.innerHeight * 0.7, s0.h - (ev.clientY - y0))) });
+        };
+        const onUp = () => {
+            el.removeEventListener('pointermove', onMove);
+            el.removeEventListener('pointerup', onUp);
+            el.removeEventListener('pointercancel', onUp);
+            saveMoveSize(moveSizeRef.current);
+        };
+        el.addEventListener('pointermove', onMove);
+        el.addEventListener('pointerup', onUp);
+        el.addEventListener('pointercancel', onUp);
+    };
+    /** the box can be dragged anywhere by its empty parts (kept while the tray is open) */
+    const [moveOff, setMoveOff] = useState({ x: 0, y: 0 });
+    const startMoveDrag = (e: React.PointerEvent<HTMLFormElement>) => {
+        if (e.button !== 0 || (e.target as HTMLElement).closest('input, button, label, .rd-move-resize')) return;
+        e.preventDefault();
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        const x0 = e.clientX;
+        const y0 = e.clientY;
+        const o0 = moveOff;
+        const r0 = el.getBoundingClientRect();
+        const onMove = (ev: PointerEvent) => {
+            // keep the whole box on screen
+            const dx = Math.max(8 - r0.left, Math.min(window.innerWidth - 8 - r0.right, ev.clientX - x0));
+            const dy = Math.max(8 - r0.top, Math.min(window.innerHeight - 8 - r0.bottom, ev.clientY - y0));
+            setMoveOff({ x: o0.x + dx, y: o0.y + dy });
+        };
+        const onUp = () => {
+            el.removeEventListener('pointermove', onMove);
+            el.removeEventListener('pointerup', onUp);
+            el.removeEventListener('pointercancel', onUp);
+            el.removeAttribute('data-dragging');
+        };
+        el.setAttribute('data-dragging', '');
+        el.addEventListener('pointermove', onMove);
+        el.addEventListener('pointerup', onUp);
+        el.addEventListener('pointercancel', onUp);
+    };
+    // a click outside the box (and its button) closes it
+    const movePop = useRef<HTMLFormElement>(null);
+    useEffect(() => {
+        if (!moveAsk) return undefined;
+        const onDown = (e: PointerEvent) => {
+            const t = e.target as Node;
+            if (movePop.current?.contains(t) || moveBtn.current?.contains(t)) return;
+            setMoveAsk(false);
+        };
+        document.addEventListener('pointerdown', onDown, true);
+        return () => document.removeEventListener('pointerdown', onDown, true);
+    }, [moveAsk]);
+    const moveSet = pickedIdx.length > 1 ? pickedIdx : item ? [p.selected] : [];
+    const moveN = Number(moveTo);
+    const moveOk = moveTo.trim() !== '' && Number.isInteger(moveN) && moveN >= 0 && moveN <= count;
+    const openMove = () => {
+        setMoveTo('');
+        setMoveAsk(true);
+        requestAnimationFrame(() => moveInput.current?.focus());
+    };
+    const doMove = () => {
+        if (!moveOk || !moveSet.length || !p.onMoveMany) return;
+        p.onMoveMany(moveSet, moveN);
+        setMoveAsk(false);
+    };
+
     /** Space: the selected page (or all picked pages) shown large, a code / text page editable there */
     const [previewIds, setPreviewIds] = useState<string[] | null>(null);
     /** how the last page was pressed: on a tablet / phone (no Space key) a tap on a page opens its preview */
@@ -197,7 +348,16 @@ export function PagesTray(p: Props) {
 
 
     useEffect(() => {
-        listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+        // the strip follows the chosen page only when it is out of view (like Finder / Photos): no re-centring on
+        // every choice, and only the strip scrolls (never the reader around it)
+        const strip = listRef.current;
+        const el = strip?.querySelector<HTMLElement>('[aria-selected="true"]');
+        if (!strip || !el) return;
+        const sr = strip.getBoundingClientRect();
+        const er = el.getBoundingClientRect();
+        const margin = 16;
+        if (er.left < sr.left + margin) strip.scrollBy({ left: er.left - sr.left - margin, behavior: 'smooth' });
+        else if (er.right > sr.right - margin) strip.scrollBy({ left: er.right - sr.right + margin, behavior: 'smooth' });
     }, [p.selected, count]);
 
     return (
@@ -218,13 +378,33 @@ export function PagesTray(p: Props) {
         >
             <LiquidGlass width="100%" height="auto" radius={28} blur={6}>
                 <div className="rd-tray-body">
-                    <div className="rd-tray-head">
+                    <div className="rd-tray-head" onPointerDown={startBox} onPointerMove={moveBox} onPointerUp={endBox} onPointerCancel={endBox}>
                         <h2>
                             Pages <span>{count}</span>
                             {dragFrom !== null && <span className="rd-tray-hint">{outside ? `Let go to delete ${dragSet(dragFrom).length > 1 ? `${dragSet(dragFrom).length} pages` : 'the page'}` : 'Drop outside to delete'}</span>}
                             {dragFrom === null && pickedIdx.length > 1 && <span className="rd-tray-hint">{pickedIdx.length} selected</span>}
                         </h2>
                         <div className="rd-tray-actions">
+                            {p.onStripN && p.stripN !== undefined && (
+                                <div className="rd-zoomer" role="group" aria-label="Pages in view behind the tray">
+                                    <button type="button" onClick={() => p.onStripN?.(p.stripN! - 1)} disabled={p.stripN <= 1} aria-label="Fewer, larger pages" title="Fewer, larger pages">
+                                        <Minus size={14} strokeWidth={2.25} aria-hidden="true" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="rd-zoomer-n"
+                                        onClick={() => p.onStripN?.(null)}
+                                        title={p.stripFit ? 'Pages in view (fitted to the height)' : 'Click to fit the pages to the height again'}
+                                        aria-label={`${p.stripN} pages in view${p.stripFit ? ', fitted' : '. Fit to height'}`}
+                                    >
+                                        <Rows3 size={13} strokeWidth={2} aria-hidden="true" style={{ transform: 'rotate(90deg)' }} />
+                                        {p.stripN}
+                                    </button>
+                                    <button type="button" onClick={() => p.onStripN?.(p.stripN! + 1)} disabled={p.stripN >= 12} aria-label="More, smaller pages" title="More, smaller pages">
+                                        <Plus size={14} strokeWidth={2.25} aria-hidden="true" />
+                                    </button>
+                                </div>
+                            )}
                             <button type="button" className="rd-btn rd-wide" onClick={p.onUndo} disabled={!p.canUndo} aria-label="Undo the last change to the pages">
                                 Undo
                             </button>
@@ -326,6 +506,121 @@ export function PagesTray(p: Props) {
                         <button type="button" className="rd-btn rd-wide" onClick={() => p.onMove(1)} disabled={!item || p.selected >= count - 1} aria-label="Move page later">
                             Move <ArrowRight size={15} strokeWidth={1.9} aria-hidden="true" />
                         </button>
+                        {p.onMoveMany && (
+                            <span className="rd-move">
+                                <button
+                                    ref={moveBtn}
+                                    type="button"
+                                    className="rd-btn rd-wide"
+                                    onClick={() => (moveAsk ? setMoveAsk(false) : openMove())}
+                                    disabled={!moveSet.length || count < 2}
+                                    aria-expanded={moveAsk}
+                                    aria-haspopup="dialog"
+                                    title="Move the chosen pages to right after a page number"
+                                >
+                                    <CornerDownRight size={15} strokeWidth={1.9} aria-hidden="true" /> {moveSet.length > 1 ? `Move ${moveSet.length} to…` : 'Move to…'}
+                                </button>
+                                {moveAsk && movePos && createPortal(
+                                    <form
+                                        ref={movePop}
+                                        onPointerDown={startMoveDrag}
+                                        style={{ left: movePos.left + moveOff.x, bottom: movePos.bottom - moveOff.y, width: moveW, ['--move-thumb-h' as string]: `${moveH}px` }}
+                                        className="rd-move-pop"
+                                        role="dialog"
+                                        aria-label="Move pages"
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            doMove();
+                                        }}
+                                        onKeyDown={(e) => {
+                                            e.stopPropagation();
+                                            if (e.key === 'Escape') {
+                                                e.preventDefault();
+                                                setMoveAsk(false);
+                                            }
+                                        }}
+                                    >
+                                        <span
+                                            className="rd-move-resize"
+                                            role="separator"
+                                            aria-label="Resize"
+                                            title="Drag to resize · double-click to reset"
+                                            onPointerDown={startMoveResize}
+                                            onDoubleClick={() => saveMoveSize(null)}
+                                        />
+                                        {moveOk && (
+                                            <div className="rd-move-prev" aria-live="polite">
+                                                {moveN >= 1 ? (
+                                                    <>
+                                                        <span className="rd-move-thumb">
+                                                            <MoveTarget item={p.doc.items[moveN - 1]} />
+                                                            <span className="rd-move-no">{moveN}</span>
+                                                        </span>
+                                                    </>
+                                                ) : (
+                                                    <span className="rd-move-what">
+                                                        <strong>At the very beginning</strong>
+                                                        <small>{moveSet.length > 1 ? `${moveSet.length} pages become the first pages` : `Page ${p.selected + 1} becomes the first page`}</small>
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
+                                        <label className="rd-move-row">
+                                            <span>{moveSet.length > 1 ? `Move ${moveSet.length} pages after page` : `Move page ${p.selected + 1} after page`}</span>
+                                            <span className="rd-move-num">
+                                                <button
+                                                    className="rd-move-stepbtn"
+                                                    type="button"
+                                                    tabIndex={-1}
+                                                    aria-label="Previous page number"
+                                                    disabled={moveTo === '' || moveN <= 0}
+                                                    onClick={() => {
+                                                        setMoveTo(String(Math.max(0, Math.ceil(moveN) - 1)));
+                                                        moveInput.current?.focus();
+                                                    }}
+                                                >
+                                                    <Minus size={14} strokeWidth={2.25} aria-hidden="true" />
+                                                </button>
+                                            <input
+                                                ref={moveInput}
+                                                type="number"
+                                                inputMode="numeric"
+                                                min={0}
+                                                max={count}
+                                                value={moveTo}
+                                                onChange={(e) => setMoveTo(e.target.value)}
+                                                placeholder={`0–${count}`}
+                                                aria-label="Page number to move after"
+                                            />
+                                                <button
+                                                    className="rd-move-stepbtn"
+                                                    type="button"
+                                                    tabIndex={-1}
+                                                    aria-label="Next page number"
+                                                    disabled={moveTo !== '' && moveN >= count}
+                                                    onClick={() => {
+                                                        setMoveTo(String(moveTo === '' || !Number.isFinite(moveN) ? 1 : Math.min(count, Math.floor(moveN) + 1)));
+                                                        moveInput.current?.focus();
+                                                    }}
+                                                >
+                                                    <Plus size={14} strokeWidth={2.25} aria-hidden="true" />
+                                                </button>
+                                            </span>
+                                        </label>
+                                        <p className="rd-move-hint">{moveTo && !moveOk ? `Type a page number from 0 to ${count}.` : '0 puts them at the very beginning.'}</p>
+                                        <div className="rd-move-cta">
+                                            <button type="button" className="rd-btn rd-wide" onClick={() => setMoveAsk(false)}>
+                                                Cancel
+                                            </button>
+                                            <button type="submit" className="rd-btn rd-wide rd-accent" disabled={!moveOk}>
+                                                Move
+                                            </button>
+                                        </div>
+                                    </form>,
+                                    (moveBtn.current?.closest('.reader') as HTMLElement | null) ?? document.body
+                                )}
+                            </span>
+                        )}
                         <span className="rd-tsep" aria-hidden="true" />
                         <button type="button" className="rd-btn rd-wide" onClick={p.onDuplicate} disabled={!item}>
                             <Copy size={15} strokeWidth={1.9} aria-hidden="true" /> Duplicate

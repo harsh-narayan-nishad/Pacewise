@@ -802,6 +802,46 @@ export default function Reader() {
         const before = indices.filter((i) => i < sel).length;
         editPages((items) => items.filter((_, i) => !gone.has(i)), [], sel - before);
     };
+    /**
+     * The chosen pages (in their order) moved to just after page `after` (1-based; 0 = to the very beginning).
+     * If that page is one of the moved ones, they go after the nearest page before it that stays. One step to undo.
+     */
+    const pageMoveMany = (indices: number[], after: number) => {
+        const moving = new Set(indices);
+        if (!moving.size) return;
+        const cur = docRef.current;
+        if (!cur || cur.kind !== 'pages') return;
+        let anchor = Math.min(after, cur.items.length) - 1; // index of the page they go after (-1: the beginning)
+        while (anchor >= 0 && moving.has(anchor)) anchor--;
+        const anchorId = anchor >= 0 ? cur.items[anchor].id : null;
+        const picked = cur.items.filter((_, i) => moving.has(i));
+        const rest = cur.items.filter((_, i) => !moving.has(i));
+        const at = anchorId ? rest.findIndex((it) => it.id === anchorId) + 1 : 0;
+        editPages((items) => {
+            if (items !== cur.items) return items;
+            const next = rest.slice();
+            next.splice(at, 0, ...picked);
+            return next.every((it, i) => it === items[i]) ? items : next;
+        }, [], at);
+    };
+    /** while editing, how many pages fill the width behind the tray (null: as large as the height allows) */
+    const [stripN, setStripN] = useState<number | null>(() => {
+        if (typeof window === 'undefined') return null;
+        const n = Number(localStorage.getItem('reader.stripPages'));
+        return Number.isInteger(n) && n >= 1 && n <= 12 ? n : null;
+    });
+    const setStrip = (n: number | null) => {
+        const v = n === null ? null : Math.max(1, Math.min(12, n));
+        setStripN(v);
+        try {
+            if (v === null) localStorage.removeItem('reader.stripPages');
+            else localStorage.setItem('reader.stripPages', String(v));
+        } catch {
+            /* private mode: not remembered */
+        }
+    };
+    /** how many pages show across when fitted to the height */
+    const stripAuto = Math.max(1, Math.min(12, Math.round((box.w - 48 + 16) / (Math.max(120, box.h - 48) / ((doc && 'ratio' in doc && doc.ratio) || 1.414) + 16))));
     const pageMove = (dir: -1 | 1) => editPages((items) => moveItem(items, sel, dir), [], sel + dir);
     /** pages tray: a page dragged to any place */
     const pageReorder = (from: number, to: number) =>
@@ -1003,9 +1043,17 @@ export default function Reader() {
     };
 
     /** Pages strip: a white page the shape of the book's pages, put where "Before / After page / At the end" says. */
+    /** the blank page added last: the next one goes right after it (the book turning to show it must not split them) */
+    const lastBlank = useRef<string | null>(null);
     const pageAddBlank = async () => {
         const cur = docRef.current;
         if (!cur || cur.kind !== 'pages') return;
+        // where it goes is decided now, from the page chosen at the click (not after the picture is made)
+        const chosen = selRef.current;
+        const prev = lastBlank.current ? cur.items.findIndex((it) => it.id === lastBlank.current) : -1;
+        // adding blank pages one after another: keep them together, even when the page shown moved next to the last one
+        const chain = insertMode !== 'end' && prev >= 0 && Math.abs(chosen - prev) <= 1;
+        const at = insertMode === 'end' || cur.items.length === 0 ? cur.items.length : chain ? prev + 1 : insertMode === 'before' ? chosen : chosen + 1;
         try {
             const c = document.createElement('canvas');
             c.width = 1240;
@@ -1016,8 +1064,12 @@ export default function Reader() {
             ctx.fillRect(0, 0, c.width, c.height);
             const blob: Blob = await new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error('The blank page could not be made.'))), 'image/png'));
             const src: ImageSource = { id: newId(), kind: 'image', name: 'Blank page', blob, width: c.width, height: c.height, spacer: true };
-            const at = insertMode === 'end' || cur.items.length === 0 ? cur.items.length : insertMode === 'before' ? sel : sel + 1;
-            editPages((items) => insertAt(items, at, [imageItem(src)]), [src], at);
+            const item = imageItem(src);
+            const latest = docRef.current?.kind === 'pages' ? docRef.current.items : cur.items;
+            const place = Math.min(at + (latest.length - cur.items.length), latest.length); // another add finished meanwhile
+            lastBlank.current = item.id;
+            selRef.current = place;
+            editPages((items) => insertAt(items, place, [item]), [src], place);
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Could not add a blank page.');
         }
@@ -1422,6 +1474,8 @@ export default function Reader() {
                         current={Math.min(Math.max(0, current - lead), Math.max(0, count - 1))}
                         renderPage={renderScrollPage}
                         keep={highlight ? highlight.page : null}
+                        perView={stripN}
+                        motionBlur={reduceMotion || !flipBlur ? 0 : 1}
                         onPage={(i) => {
                             setCurrent(i + lead);
                             setVisible([i + lead]);
@@ -1717,6 +1771,9 @@ export default function Reader() {
             {trayOpen && pagesDoc && (
                 <PagesTray
                     doc={pagesDoc}
+                    stripN={stripN ?? stripAuto}
+                    stripFit={stripN === null}
+                    onStripN={setStrip}
                     selected={sel}
                     onSelect={(i) => {
                         setSel(i);
@@ -1735,6 +1792,7 @@ export default function Reader() {
                     onReorder={pageReorder}
                     onDelete={pageDelete}
                     onDeleteMany={pageDeleteMany}
+                    onMoveMany={pageMoveMany}
                     onSaveCode={(i, text) => void pageSaveCode(i, text)}
                     onSaveDoc={pageSaveDoc}
                     onUndo={undoPages}

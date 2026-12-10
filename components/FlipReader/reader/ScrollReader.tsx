@@ -30,6 +30,10 @@ interface Props {
     onPage: (i: number) => void;
     /** a page to draw even when it is far from the view (a search match's page, so it can be measured first) */
     keep?: number | null;
+    /** left to right: how many pages fill the width (like zooming a video editor's timeline); null = fit the height */
+    perView?: number | null;
+    /** motion blur while the pages slide fast (the book's Flip blur setting; 0 = off) */
+    motionBlur?: number;
 }
 
 const GAP = 16;
@@ -39,7 +43,7 @@ const PAD = 24;
  * Continuous reader, like a PDF in Preview: every page one after another, scrolled instead of flipped.
  * Only the pages near the view are drawn.
  */
-export const ScrollReader = forwardRef<ScrollReaderHandle, Props>(function ScrollReader({ count, ratio, box, horizontal, night, current, renderPage, onPage, keep = null }, ref) {
+export const ScrollReader = forwardRef<ScrollReaderHandle, Props>(function ScrollReader({ count, ratio, box, horizontal, night, current, renderPage, onPage, keep = null, perView = null, motionBlur = 0 }, ref) {
     const scrollRef = useRef<HTMLDivElement>(null);
     const [near, setNear] = useState<{ a: number; b: number }>({ a: 0, b: 2 });
     const onPageRef = useRef(onPage);
@@ -49,7 +53,11 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, Props>(function Scrol
     // page size: fit the width (top to bottom) or the height (left to right)
     let W: number;
     let H: number;
-    if (horizontal) {
+    if (horizontal && perView) {
+        // a set number of pages across the width (fewer: larger pages, which may then be taller than the view)
+        W = Math.max(60, (box.w - PAD * 2 - GAP * (perView - 1)) / perView);
+        H = W * ratio;
+    } else if (horizontal) {
         H = Math.max(120, box.h - PAD * 2);
         W = H / ratio;
         if (W > box.w - PAD * 2) {
@@ -118,6 +126,52 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, Props>(function Scrol
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [horizontal, W, H, count]);
 
+    // motion blur like the book's page turns, only when it is needed: a fast slide (a flick, a jump, the strip being
+    // dragged) softens the pages with their speed; slow reading scrolls stay perfectly sharp, and it clears as it stops
+    const blurRef = useRef({ pos: 0, t: 0, blur: 0, raf: 0, still: 0 });
+    const onScrollBlur = () => {
+        const el = scrollRef.current;
+        if (!el || !motionBlur) return;
+        const b = blurRef.current;
+        if (b.raf) return;
+        b.pos = horizontal ? el.scrollLeft : el.scrollTop;
+        b.t = performance.now();
+        b.still = 0;
+        const frame = () => {
+            const now = performance.now();
+            const pos = horizontal ? el.scrollLeft : el.scrollTop;
+            const dt = Math.max(1, now - b.t);
+            const speed = Math.abs(pos - b.pos) / dt; // px per ms
+            b.pos = pos;
+            b.t = now;
+            b.still = speed < 0.05 ? b.still + 1 : 0;
+            const target = Math.min(6, Math.max(0, (speed - 1.4) * 2.2)) * motionBlur; // below ~1.4 px/ms: no blur
+            b.blur += (target - b.blur) * (target > b.blur ? 0.35 : 0.25);
+            if (b.blur < 0.15) b.blur = 0;
+            const px = Math.round(b.blur * 10) / 10;
+            if (px > 0) {
+                el.style.setProperty('--rd-sblur', `${px}px`);
+                el.setAttribute('data-blur', '');
+            } else el.removeAttribute('data-blur');
+            if (b.blur === 0 && b.still > 3) {
+                b.raf = 0;
+                return;
+            }
+            b.raf = requestAnimationFrame(frame);
+        };
+        b.raf = requestAnimationFrame(frame);
+    };
+    useEffect(() => {
+        const b = blurRef.current;
+        return () => {
+            if (b.raf) cancelAnimationFrame(b.raf);
+            b.raf = 0;
+        };
+    }, []);
+    useEffect(() => {
+        if (!motionBlur) scrollRef.current?.removeAttribute('data-blur');
+    }, [motionBlur]);
+
     // a vertical wheel scrolls the pages sideways when they run left to right
     useEffect(() => {
         const el = scrollRef.current;
@@ -141,7 +195,10 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, Props>(function Scrol
     }
 
     return (
-        <div ref={scrollRef} className="rd-scroll" data-dir={horizontal ? 'x' : 'y'} data-night={night || undefined} onScroll={measure} role="document" aria-label="Pages">
+        <div ref={scrollRef} className="rd-scroll" data-dir={horizontal ? 'x' : 'y'} data-tall={(horizontal && H > box.h - PAD * 2) || undefined} data-night={night || undefined} onScroll={() => {
+                measure();
+                onScrollBlur();
+            }} role="document" aria-label="Pages">
             <FlipPageSizeProvider value={{ W, H }}>
                 <div className="rd-scroll-track" style={{ padding: PAD, gap: GAP }}>
                     {pages}
