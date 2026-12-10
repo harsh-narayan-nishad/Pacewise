@@ -1475,7 +1475,7 @@ export default function Reader() {
                         renderPage={renderScrollPage}
                         keep={highlight ? highlight.page : null}
                         perView={stripN}
-                        motionBlur={reduceMotion || !flipBlur ? 0 : 1}
+                        motionBlur={reduceMotion || !flipBlur || zoomScale > 1.01 ? 0 : 1}
                         onPage={(i) => {
                             setCurrent(i + lead);
                             setVisible([i + lead]);
@@ -1507,7 +1507,7 @@ export default function Reader() {
                             maxHeight={Math.max(200, surfaceH)}
                             showCover
                             paperColor={night ? '#141518' : sepia ? '#f4ecd8' : '#fbfbfa'}
-                            motionBlur={reduceMotion || !flipBlur ? 0 : 1}
+                            motionBlur={reduceMotion || !flipBlur || zoomScale > 1.01 ? 0 : 1}
                             flippingTime={reduceMotion ? 120 : 800}
                             maxShadowOpacity={0.8}
                             mobileScrollSupport={false}

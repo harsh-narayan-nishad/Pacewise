@@ -1646,3 +1646,6 @@ label.rd-exp-group { display: block; }
 
 /* Scroll view: the book's motion blur while the pages slide fast (set from the scroll speed, clears as it stops) */
 .rd-scroll[data-blur] .rd-scroll-page > * { filter: blur(var(--rd-sblur, 0px)); }
+
+/* Reader background: frozen — the liquid colour pools and paper grain stay still (no drifting) */
+.reader::before { animation: none; transform: none; }

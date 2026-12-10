@@ -36,6 +36,12 @@ const AuthContext = createContext<AuthContextValue | null>(null);
  *     person out. A network error alone does not (a brief outage should not log you out).
  *   - Log out revokes the refresh token on the server, then clears this browser.
  */
+/** Tells the sign-in screen (and the console) why a just-made session was dropped, so it never fails silently. */
+function reportSignOut(reason: string) {
+  console.warn(`[auth] signed out: ${reason}`);
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("pw-auth-signout", { detail: reason }));
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<ApiUser | null>(null);
   const [loading, setLoading] = useState(true);
@@ -65,6 +71,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       if (!isApiEnabled() || !tokenStore.getAccessToken()) {
         // A session that exists only in this browser (made before real sign-in existed) is not a session.
+        reportSignOut("the sign-in token could not be saved or read in this browser.");
         devDataStore.logout();
         setUser(null);
         setLoading(false);
@@ -75,6 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return;
         if (confirmed.id !== currentUserId) {
           // Tokens belong to a different account than the one remembered here: start clean.
+          reportSignOut("the saved sign-in belongs to a different account.");
           tokenStore.clear();
           devDataStore.logout();
           setUser(null);
@@ -85,6 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return;
         // 401 = expired/revoked session. ACCOUNT_* = an admin banned or un-approved this account.
         if (err instanceof ApiError && (err.status === 401 || (err.status === 403 && err.code?.startsWith("ACCOUNT_")))) {
+          reportSignOut(`the server did not accept the session (${err.status}${err.code ? ` ${err.code}` : ""}: ${err.message}).`);
           tokenStore.clear();
           devDataStore.logout();
           setUser(null);
@@ -124,7 +133,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // The backend answered (wrong password, banned ...): that is final. Only when it could not be reached
       // (asleep, offline, not set up) can a built-in demo person still get in.
       const answered = err instanceof ApiError && err.status > 0 && err.status < 500 && err.code !== "API_DISABLED";
-      const demo = answered ? null : findOfflineDemoUser(input.identifier, input.password);
+      // A built-in demo person whose account is missing on the server (its database was reset or never seeded)
+      // still gets in with their demo password: "wrong password" (401) from the server does not lock them out.
+      // Any other answer (banned, not approved, ...) stays final.
+      // The same for "too many attempts" (429): the server's per-username limit must not lock a demo person out.
+      const missingDemo = err instanceof ApiError && (err.status === 401 || err.status === 429);
+      const demo = answered && !missingDemo ? null : findOfflineDemoUser(input.identifier, input.password);
       if (!demo) throw err;
       devDataStore.signInAs({ id: demo.id, name: demo.name, username: demo.username, interests: demo.interests });
       setOfflineSession(demo.id);

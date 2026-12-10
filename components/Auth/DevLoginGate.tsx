@@ -80,6 +80,7 @@ function errorText(err: unknown): string {
     const fields = (err.details as { fieldErrors?: Record<string, string[]> } | undefined)?.fieldErrors;
     const first = fields ? Object.values(fields).flat()[0] : undefined;
     if (err.code === "API_DISABLED" || err.code === "NETWORK" || err.status === 0) return "Could not sign in. Please try again.";
+    if (err.status === 429) return "Too many sign-in attempts for this account. Wait 15 minutes, then try again.";
     return first ?? err.message;
   }
   return "Could not sign in. Please try again.";
@@ -114,6 +115,13 @@ function AuthCard() {
       .then((body: { status?: string } | null) => done(body?.status === "ok"))
       .catch(() => done(false));
     return () => { cancelled = true; };
+  }, []);
+
+  // If a session is dropped right after signing in, say why here instead of failing silently.
+  useEffect(() => {
+    const onDrop = (e: Event) => setError(`Signed in, but ${String((e as CustomEvent).detail)}`);
+    window.addEventListener("pw-auth-signout", onDrop);
+    return () => window.removeEventListener("pw-auth-signout", onDrop);
   }, []);
 
   /** Field names are shown on the sign-up form; elsewhere the placeholder says it and the name is for screen readers only. */

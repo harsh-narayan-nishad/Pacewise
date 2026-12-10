@@ -7,7 +7,7 @@ import withDragAndDrop, { type EventInteractionArgs } from "react-big-calendar/l
 import "react-big-calendar/lib/addons/dragAndDrop/styles.css";
 import "./CalendarPanel.css";
 import { YearView } from "@/components/Account/CalendarYearView";
-import { ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Plus, X } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/lib/devData/useDevStore";
@@ -54,6 +54,32 @@ export function CalendarPanel() {
   const [date, setDate] = useState(new Date());
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Full screen: the calendar fills the window (and the screen, where the browser allows it).
+  const [full, setFull] = useState(false);
+  const toggleFull = () => {
+    const next = !full;
+    setFull(next);
+    try {
+      if (next && !document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => {});
+      if (!next && document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
+    } catch { /* the window-filling view still works */ }
+  };
+  useEffect(() => {
+    if (!full) return;
+    // Leaving the browser's full screen (Esc) also leaves ours; Esc closes it when the browser one is not in use.
+    let entered = !!document.fullscreenElement;
+    const onChange = () => { if (document.fullscreenElement) entered = true; else if (entered) setFull(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.fullscreenElement && !draft) setFull(false); };
+    document.addEventListener("fullscreenchange", onChange);
+    window.addEventListener("keydown", onKey);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+    };
+  }, [full, draft]);
 
   useEffect(() => {
     if (!userId) return;
@@ -134,7 +160,7 @@ export function CalendarPanel() {
 
   return (
     <>
-      <Card className="rounded-[32px] bg-canvas-raised p-4 sm:p-6">
+      <Card className={full ? "fixed inset-0 z-[150] flex flex-col overflow-hidden rounded-none border-0 bg-canvas-raised p-4 backdrop-blur-none sm:p-6" : "rounded-[32px] bg-canvas-raised p-4 sm:p-6"}>
         <div className="mb-5 flex items-center justify-between gap-3">
           <button type="button" aria-label="New event" onClick={() => { const s = new Date(); s.setMinutes(0, 0, 0); openNew(s, new Date(s.getTime() + 60 * 60 * 1000)); }} className="flex h-9 w-9 items-center justify-center rounded-full bg-overlay/[0.07] text-ink transition-colors hover:bg-overlay/[0.12]">
             <Plus className="h-4 w-4" />
@@ -144,7 +170,9 @@ export function CalendarPanel() {
               <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)} className={`rounded-full px-3.5 py-1 text-sm font-medium transition-colors ${view === id ? "bg-overlay/[0.14] text-ink" : "text-ink-muted hover:text-ink"}`}>{label}</button>
             ))}
           </div>
-          <span className="w-9" aria-hidden />
+          <button type="button" aria-label={full ? "Exit full screen" : "Full screen"} title={full ? "Exit full screen" : "Full screen"} onClick={toggleFull} className="flex h-9 w-9 items-center justify-center rounded-full bg-overlay/[0.07] text-ink transition-colors hover:bg-overlay/[0.12]">
+            {full ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          </button>
         </div>
         <div className="mb-3 flex items-end justify-between gap-3">
           <h3 className="font-display text-3xl tracking-[-0.02em] text-ink sm:text-4xl">
@@ -156,10 +184,10 @@ export function CalendarPanel() {
             <button type="button" aria-label="Next" onClick={() => go(1)} className="flex h-8 w-8 items-center justify-center rounded-full bg-overlay/[0.07] text-ink transition-colors hover:bg-overlay/[0.12]"><ChevronRight className="h-4 w-4" /></button>
           </div>
         </div>
-        <div className="pw-calendar">
+        <div className={full ? "pw-calendar min-h-0 flex-1" : "pw-calendar"}>
           <DnDCalendar
             localizer={localizer}
-            style={{ height: 680, width: "100%" }}
+            style={{ height: full ? "100%" : 680, width: "100%" }}
             selectable
             resizable
             date={date}
