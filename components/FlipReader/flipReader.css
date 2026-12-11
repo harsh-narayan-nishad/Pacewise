@@ -1049,6 +1049,8 @@ body:has(.reader[data-rtheme='night']) .ql {
 /* Profile tabs: the same glass buttons; the open tab is filled with the accent instead of glass */
 .qt-tab[aria-pressed='true'] { background: var(--accent); color: var(--accent-fg); text-shadow: none; }
 .qt-tab[aria-pressed='true'] .rd-corner-lg { display: none; }
+/* hovering the open tab must keep its light text (the glass buttons' hover sets the dark --fg) */
+.qt-tab.qt-tab[aria-pressed='true']:hover:not(:disabled) { color: var(--accent-fg); background: var(--accent); }
 
 /* =====================================================================
    Scroll view: pages one after another, scrolled like a PDF in Preview
